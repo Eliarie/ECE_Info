@@ -7,7 +7,7 @@ import { useAccount } from './AccountProvider'
 import AccountButton from './AccountButton'
 import { START_PATHS, useSitePreferences } from './SitePreferences'
 
-type Section = 'weekly' | 'articles' | 'favorites' | 'research' | 'settings'
+type Section = 'weekly' | 'articles' | 'favorites' | 'research' | 'settings' | 'membership'
 export default function SiteHeader({ active, bookmarkCount = 0 }: { active: Section; bookmarkCount?: number }) {
   const { language, startPage } = useSitePreferences()
   const { user } = useAccount()
@@ -48,6 +48,7 @@ export default function SiteHeader({ active, bookmarkCount = 0 }: { active: Sect
         {open && <div id="profile-links" className="profile-dropdown">
           <p className="profile-identity">{user?.email ?? (zh ? '尚未登录' : 'Not signed in')}</p>
           <Link href="/settings/#account" onClick={() => setOpen(false)}>{zh ? (user ? '我的账号' : '登录 / 注册') : (user ? 'My account' : 'Sign in / Register')}</Link>
+          <Link href="/membership/" aria-current={active === 'membership' ? 'page' : undefined} onClick={() => setOpen(false)}>{zh ? '会员与论文服务' : 'Membership and papers'}</Link>
           <Link href="/settings/" onClick={() => setOpen(false)}>{zh ? '偏好设置' : 'Preferences'}</Link>
         </div>}
       </div>
