@@ -12,8 +12,8 @@ const { PLAN_CATALOG, quotePaperService: quote, formatCny } = commerce
 test('approved monthly plans and three tracked themes', () => {
   assert.deepEqual(Object.keys(PLAN_CATALOG), ['free', 'weekly', 'topic'])
   assert.equal(PLAN_CATALOG.free.monthlyPriceCents, 0)
-  assert.equal(PLAN_CATALOG.weekly.monthlyPriceCents, 399)
-  assert.equal(PLAN_CATALOG.topic.monthlyPriceCents, 599)
+  assert.equal(PLAN_CATALOG.weekly.monthlyPriceCents, 599)
+  assert.equal(PLAN_CATALOG.topic.monthlyPriceCents, 999)
   assert.equal(PLAN_CATALOG.topic.trackedThemeLimit, 3)
 })
 test('one paper retains list price and two PAID papers pay nine tenths', () => {
@@ -67,7 +67,7 @@ test('rejects fractional, negative, nonfinite, string, boolean and excessive qua
   assert.equal(quote({ domestic: 100, international: 0 }).totalCents, 8910)
 })
 test('money formatting preserves cents and rejects invalid money', () => {
-  for (const [cents, value] of [[0, '¥0.00'], [1, '¥0.01'], [99, '¥0.99'], [399, '¥3.99'], [599, '¥5.99']]) assert.equal(formatCny(cents), value)
+  for (const [cents, value] of [[0, '¥0.00'], [1, '¥0.01'], [99, '¥0.99'], [599, '¥5.99'], [999, '¥9.99']]) assert.equal(formatCny(cents), value)
   for (const value of [-1, .1, NaN, Infinity, '99', Number.MAX_SAFE_INTEGER + 1]) assert.throws(() => formatCny(value), /integer/)
 })
 test('translation is separately priced and source credits do not cover it', () => {

@@ -7,7 +7,7 @@ import { useAccount } from './AccountProvider'
 import AccountButton from './AccountButton'
 import { START_PATHS, useSitePreferences } from './SitePreferences'
 
-type Section = 'weekly' | 'articles' | 'favorites' | 'research' | 'settings' | 'membership'
+type Section = 'weekly' | 'articles' | 'favorites' | 'research' | 'settings' | 'membership' | 'account'
 export default function SiteHeader({ active, bookmarkCount = 0 }: { active: Section; bookmarkCount?: number }) {
   const { language, startPage } = useSitePreferences()
   const { user } = useAccount()
@@ -35,20 +35,20 @@ export default function SiteHeader({ active, bookmarkCount = 0 }: { active: Sect
   ]
   return <header className="site-header">
     <div className="site-header-top">
-      <Link href={START_PATHS[startPage]} className="site-brand" aria-label={text.brand}>
+      <Link href={START_PATHS[startPage]} className="site-brand">
         <span>{text.brand}</span>
         <span className="site-subtitle">{zh ? '读研究，找资料，积累自己的问题' : 'Read research. Find sources. Follow your questions.'}</span>
       </Link>
       <div className="site-profile" ref={profile}>
         <button type="button" className="profile-trigger" aria-expanded={open} aria-controls="profile-links" onClick={() => setOpen(!open)}>
           <span className="profile-avatar"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="8" r="4" /><path d="M4 21v-2a8 8 0 0 1 16 0v2" /></svg></span>
-          <span>{zh ? (user ? '个人中心' : '登录 / 设置') : (user ? 'My account' : 'Sign in / Settings')}</span>
+          <span>{zh ? '个人中心' : 'My account'}</span>
           <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m6 9 6 6 6-6" /></svg>
         </button>
         {open && <div id="profile-links" className="profile-dropdown">
           <p className="profile-identity">{user?.email ?? (zh ? '尚未登录' : 'Not signed in')}</p>
-          <Link href="/settings/#account" onClick={() => setOpen(false)}>{zh ? (user ? '我的账号' : '登录 / 注册') : (user ? 'My account' : 'Sign in / Register')}</Link>
-          <Link href="/membership/" aria-current={active === 'membership' ? 'page' : undefined} onClick={() => setOpen(false)}>{zh ? '会员与论文服务' : 'Membership and papers'}</Link>
+          <Link href="/account/" aria-current={active === 'account' || active === 'membership' ? 'page' : undefined} onClick={() => setOpen(false)}>{zh ? '我的账户与服务' : 'My account and services'}</Link>
+          <Link href="/settings/#account" onClick={() => setOpen(false)}>{zh ? (user ? '登录与安全' : '登录 / 注册') : (user ? 'Sign-in settings' : 'Sign in / Register')}</Link>
           <Link href="/settings/" onClick={() => setOpen(false)}>{zh ? '偏好设置' : 'Preferences'}</Link>
         </div>}
       </div>

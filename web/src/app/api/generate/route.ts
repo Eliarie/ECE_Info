@@ -124,16 +124,16 @@ export async function POST(request: Request) {
     }
     const supabase = createClient(supabaseUrl, supabaseAnonKey)
 
-    const { data: digestRows, error: digestError } = await supabase
-      .from('weekly_digests')
-      .select('article_ids, week_start, week_end')
-      .order('week_start', { ascending: false })
-      .limit(weeks)
+    let { data: digestRows, error: digestError } = await supabase.rpc('list_weekly_digest_metadata', { p_to_week_start: null, p_limit: weeks })
+    if (digestError?.code === 'PGRST202') {
+      const legacy = await supabase.from('weekly_digests').select('article_ids, week_start, week_end').order('week_start', { ascending: false }).limit(weeks)
+      digestRows = legacy.data; digestError = legacy.error
+    }
     if (digestError || !digestRows?.length) {
       return NextResponse.json({ error: '暂无数据' }, { status: 404 })
     }
     // 新的一期在前，同一篇只保留一次
-    const ids = Array.from(new Set(digestRows.flatMap((row) => (row.article_ids ?? []) as string[])))
+    const ids = Array.from(new Set<string>(digestRows.flatMap((row: { article_ids?: string[] }) => row.article_ids ?? [])))
     if (!ids.length) {
       return NextResponse.json({ error: '本期无内容' }, { status: 404 })
     }

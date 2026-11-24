@@ -5,6 +5,7 @@ import type { FormEvent } from 'react'
 import type { DisplayLanguage } from '@/lib/types'
 import { browserClient } from '@/lib/browserClient'
 import { useAccount } from './AccountProvider'
+import { usePlanPreview } from './PlanPreviewProvider'
 
 type Mode = 'login' | 'signup' | 'reset' | 'update'
 const COPY = {
@@ -43,6 +44,7 @@ const COPY = {
 export default function AccountButton({ language, embedded = false, recoveryOnly = false }: { language: DisplayLanguage; embedded?: boolean; recoveryOnly?: boolean }) {
   const text = COPY[language]
   const { user, recovery, finishRecovery } = useAccount()
+  const { enabled: preview } = usePlanPreview()
   const [open, setOpen] = useState(false)
   const [mode, setMode] = useState<Mode>('login')
   const [email, setEmail] = useState('')
@@ -130,26 +132,27 @@ export default function AccountButton({ language, embedded = false, recoveryOnly
         </> : <form onSubmit={(event) => { void submit(event) }} className="mt-5 space-y-4">
           {mode !== 'update' && <label className="block text-sm">{text.email}
             <input type="email" name="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} disabled={busy}
-              className="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200" />
+              className="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-accent-500 focus:outline-none focus:ring-2 focus:ring-accent-200" />
           </label>}
           {mode !== 'reset' && <label className="block text-sm">{mode === 'update' ? text.newPassword : text.password}
             <input type="password" name="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'login' ? 1 : 8} required value={password} onChange={(event) => setPassword(event.target.value)} disabled={busy}
-              className="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200" />
+              className="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-accent-500 focus:outline-none focus:ring-2 focus:ring-accent-200" />
           </label>}
           {(mode === 'signup' || mode === 'update') && <label className="block text-sm">{text.confirm}
             <input type="password" name="confirm" autoComplete="new-password" minLength={8} required value={confirm} onChange={(event) => setConfirm(event.target.value)} disabled={busy}
-              className="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200" />
+              className="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-accent-500 focus:outline-none focus:ring-2 focus:ring-accent-200" />
           </label>}
-          <button type="submit" disabled={busy || !browserClient} className="w-full rounded-lg bg-gray-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-gray-700 focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50">{busy ? text.busy : text[mode]}</button>
+          <button type="submit" disabled={busy || !browserClient} className="w-full rounded-lg bg-gray-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-gray-700 focus-visible:ring-2 focus-visible:ring-accent-500 disabled:opacity-50">{busy ? text.busy : text[mode]}</button>
           {mode !== 'update' && <div className="flex flex-wrap justify-between gap-3 text-sm">
-            {(mode === 'login' ? ['signup', 'reset'] as const : ['login'] as const).map((next) => <button key={next} type="button" disabled={busy} onClick={() => changeMode(next)} className="rounded text-blue-600 hover:underline focus-visible:ring-2">{text[next]}</button>)}
+            {(mode === 'login' ? ['signup', 'reset'] as const : ['login'] as const).map((next) => <button key={next} type="button" disabled={busy} onClick={() => changeMode(next)} className="rounded text-accent-600 hover:underline focus-visible:ring-2">{text[next]}</button>)}
           </div>}
           <p className="text-xs leading-relaxed text-gray-500">{mode === 'signup' ? text.saved : text.local}</p>
         </form>}
         {error && <p role="alert" className="mt-4 text-sm text-red-700">{error}</p>}
-        {message && <p role="status" className="mt-4 text-sm leading-relaxed text-green-800">{message}</p>}
+        {message && <p role="status" className="mt-4 text-sm leading-relaxed text-accent-800">{message}</p>}
       </div>
   )
+  if (preview) return recoveryOnly ? null : <p className="text-sm leading-relaxed text-gray-600">{language === 'zh' ? '本地设计预览不登录真实账号。请用页面上方切换 Free、Plus 或 Pro 身份。' : 'The local preview does not sign in to real accounts. Use the identity switcher above.'}</p>
   if (embedded) return content
   return <>
     {!recoveryOnly && <button type="button" className="profile-trigger" onClick={() => { setMode('login'); setOpen(true) }}>{text.account}</button>}

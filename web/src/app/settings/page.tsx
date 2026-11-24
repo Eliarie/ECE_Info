@@ -32,7 +32,7 @@ export default function SettingsPage() {
           </label>
           <p className="settings-note">{zh ? '阅读偏好保存在当前浏览器；收藏、专题和兴趣速览通过账号跨设备同步。' : 'Reading preferences are saved in this browser. Favorites, topics, and interest digests sync through your account.'}</p>
           <div className="settings-actions"><button type="submit" className="primary-button" disabled={!preferences.ready}>{zh ? '保存设置' : 'Save settings'}</button>
-            {status && <p role={status === 'error' ? 'alert' : 'status'} className={status === 'error' ? 'text-red-700' : 'text-green-800'}>{status === 'saved' ? (zh ? '设置已保存' : 'Settings saved') : (zh ? '浏览器未允许保存，请检查隐私设置后重试。' : 'Storage is blocked. Check your browser privacy settings and try again.')}</p>}
+            {status && <p role={status === 'error' ? 'alert' : 'status'} className={status === 'error' ? 'text-red-700' : 'text-accent-800'}>{status === 'saved' ? (zh ? '设置已保存' : 'Settings saved') : (zh ? '浏览器未允许保存，请检查隐私设置后重试。' : 'Storage is blocked. Check your browser privacy settings and try again.')}</p>}
           </div>
         </form>
       </section>

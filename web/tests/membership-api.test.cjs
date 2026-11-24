@@ -13,7 +13,7 @@ function loadRoute(file, client = {}) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText
   vm.runInNewContext(code, {
-    exports, AbortSignal, TextDecoder, fetch, process: { env: { NEXT_PUBLIC_SUPABASE_URL: 'https://project.example', NEXT_PUBLIC_SUPABASE_ANON_KEY: 'public-key' } },
+    exports, AbortSignal, URL, TextDecoder, fetch, process: { env: { NEXT_PUBLIC_SUPABASE_URL: 'https://project.example', NEXT_PUBLIC_SUPABASE_ANON_KEY: 'public-key' } },
     require: name => {
       if (name === '@supabase/supabase-js') return { createClient: (_url, _key, config) => { created++; options = config; return client } }
       if (name === 'next/server') return { NextResponse: { json: (body, config) => ({ body, status: config?.status ?? 200, headers: config?.headers }) } }
@@ -28,8 +28,8 @@ function loadRoute(file, client = {}) {
   })
   return { exports, created: () => created, options: () => options }
 }
-const request = () => new Request('https://site.example/api/membership/?user_id=victim', { headers: { Authorization: 'Bearer ' + token } })
-const summary = { plan: 'topic', expires_at: '2026-12-01T00:00:00Z', trial_expires_at: null, domestic_credits: 1, international_credits: 2, choice_credits: 1, referral_code: 'private-code', enabled: true, paper_service_enabled: true }
+const request = () => new Request('https://site.example/api/membership/', { headers: { Authorization: 'Bearer ' + token } })
+const summary = { plan: 'topic', expires_at: '2026-12-01T00:00:00Z', trial_expires_at: null, domestic_credits: 1, international_credits: 2, choice_credits: 1, referral_code: 'a'.repeat(32), enabled: true, paper_service_enabled: true, referral_enabled: true, remaining_days: 2, trial_remaining_days: 0 }
 
 test('anonymous requests never reach account storage', async () => {
   const s = loadRoute('membership/route.ts')
@@ -40,21 +40,21 @@ test('anonymous requests never reach account storage', async () => {
 })
 
 test('the server verifies the bearer and invokes only the current-account RPC', async () => {
-  let rpcName
+  const rpcNames = []
   const s = loadRoute('membership/route.ts', {
     auth: { getUser: async value => { assert.equal(value, token); return { data: { user: { id: 'account-a', email_confirmed_at: '2026-11-23' } } } } },
-    rpc: async name => { rpcName = name; return { data: summary } },
+    rpc: async name => { rpcNames.push(name); return { data: summary } },
   })
   const result = await s.exports.GET(request())
   assert.equal(result.status, 200)
-  assert.equal(rpcName, 'get_membership_summary')
+  assert.deepEqual(rpcNames, ['initialize_membership', 'get_membership_summary'])
   assert.equal(s.options().global.headers.Authorization, 'Bearer ' + token)
   assert.equal(s.options().auth.persistSession, false)
   assert.equal(result.body.international_credits, 2)
-  assert.equal(result.body.enabled, false)
-  assert.equal(result.body.paper_service_enabled, false)
-  assert.equal(result.body.referral_enabled, false)
-  assert.equal(result.body.referral_code, null)
+  assert.equal(result.body.enabled, true)
+  assert.equal(result.body.paper_service_enabled, true)
+  assert.equal(result.body.referral_enabled, true)
+  assert.equal(result.body.referral_code, 'a'.repeat(32))
   assert.equal(result.headers.Vary, 'Authorization')
 })
 
@@ -91,4 +91,32 @@ test('public quotation rejects malformed or excessive bodies', async () => {
     assert.equal((await s.exports.POST(new Request('https://site.example/quote', { method: 'POST', body }))).status, 400)
   }
   assert.equal((await s.exports.POST(new Request('https://site.example/quote', { method: 'POST', body: 'x'.repeat(2100) }))).status, 413)
+})
+
+
+test('authenticated request cannot select another account or supply a referral owner', async () => {
+  const s = loadRoute('membership/route.ts', { auth: { getUser: async () => ({ data: { user: { id: 'account-a', email_confirmed_at: 'yes' } } }) }, rpc: () => { throw new Error('Must not reach membership storage') } })
+  assert.equal((await s.exports.GET(new Request('https://site.example/api/membership/?user_id=account-b', { headers: { Authorization: 'Bearer ' + token } }))).status, 403)
+  const result = await s.exports.POST(new Request('https://site.example/api/membership/', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: JSON.stringify({ invite_code: 'a'.repeat(32), user_id: 'account-b' }) }))
+  assert.equal(result.status, 400)
+})
+
+test('referral binds only current account after verified explicit initialization', async () => {
+  const calls = []
+  const s = loadRoute('membership/route.ts', {
+    auth: { getUser: async () => ({ data: { user: { id: 'account-a', email_confirmed_at: 'yes' } } }) },
+    rpc: async (name, args) => { calls.push([name, args]); return { data: summary } },
+  })
+  const result = await s.exports.POST(new Request('https://site.example/api/membership/', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: JSON.stringify({ invite_code: 'A'.repeat(32) }) }))
+  assert.equal(result.status, 200)
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['initialize_membership', null], ['claim_membership_referral', { p_code: 'a'.repeat(32) }], ['get_membership_summary', null]])
+  assert.equal(result.body.status, 'active')
+  assert.equal(result.body.remaining_days, 2)
+  assert.match(result.headers['Cache-Control'], /private.*no-store/)
+})
+
+test('anonymous or unverified referral requests never initialize or claim', async () => {
+  const s = loadRoute('membership/route.ts', { auth: { getUser: async () => ({ data: { user: { id: 'pending' } } }) }, rpc: () => { throw new Error('Must not be called') } })
+  assert.equal((await s.exports.POST(new Request('https://site.example/api/membership/', { method: 'POST', body: '{}' }))).status, 401)
+  assert.equal((await s.exports.POST(new Request('https://site.example/api/membership/', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: JSON.stringify({ invite_code: 'a'.repeat(32) }) }))).status, 403)
 })

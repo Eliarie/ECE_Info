@@ -15,6 +15,9 @@ import { MAX_RESEARCH_TOPICS, useResearchTopics, type ResearchEntry } from '@/li
 import { useBookmarks } from '@/lib/useBookmarks'
 import SiteHeader from '@/components/SiteHeader'
 import InterestDigestArchive from '@/components/InterestDigestArchive'
+import TopicPlanPreview from '@/components/TopicPlanPreview'
+import TopicTrackingControls from '@/components/TopicTrackingControls'
+import { isLocalDesignPreview } from '@/lib/previewIsolation'
 
 // GitHub Pages 备用站是静态导出，没有 /api，只能看已保存的专题
 const isStaticSite = Boolean(process.env.NEXT_PUBLIC_BASE_PATH)
@@ -31,11 +34,12 @@ type SortMode = 'relevance' | 'newest' | 'cited'
 const EXAMPLES = ['游戏中的同伴冲突', '近10年 人工智能与幼儿学习', '父母屏幕使用与幼儿语言发展', '幼儿园户外活动与身体发展']
 
 const LINK_CLASS =
-  'text-blue-700 underline decoration-blue-300/70 underline-offset-[3px] transition-colors hover:text-blue-900 hover:decoration-blue-500'
+  'text-accent-700 underline decoration-accent-300/70 underline-offset-[3px] transition-colors hover:text-accent-900 hover:decoration-accent-500'
 
 const paperAnchor = (key: string) => `paper-${key}`
 
 const postJson = async (url: string, body: unknown) => {
+  if (isLocalDesignPreview()) throw new Error('当前为身份体验预览，不会启动真实检索或生成。请体验上方的主题示例。')
   const resp = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -133,16 +137,16 @@ function PaperCard({
     <article
       id={paperAnchor(paper.key)}
       className={`scroll-mt-40 rounded-xl border bg-white p-4 transition-shadow ${
-        highlighted ? 'border-blue-400 ring-2 ring-blue-200' : 'border-gray-200'
+        highlighted ? 'border-accent-400 ring-2 ring-accent-200' : 'border-gray-200'
       }`}
     >
       {(paper.core || paper.is_review || paper.is_new) && (
         <div className="mb-2 flex flex-wrap gap-1.5">
           {paper.is_new && (
-            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">新</span>
+            <span className="rounded-full bg-accent-50 px-2 py-0.5 text-[11px] font-medium text-accent-700">新</span>
           )}
           {paper.core && (
-            <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">核心期刊</span>
+            <span className="rounded-full bg-accent-50 px-2 py-0.5 text-[11px] font-medium text-accent-700">核心期刊</span>
           )}
           {paper.is_review && (
             <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">综述</span>
@@ -169,7 +173,7 @@ function PaperCard({
           href={paper.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="font-medium text-blue-600 hover:text-blue-800"
+          className="font-medium text-accent-600 hover:text-accent-800"
         >
           原文 ↗
         </a>
@@ -440,6 +444,7 @@ export default function ResearchPage() {
 
       <main className="mx-auto max-w-2xl px-4 py-6 sm:py-10 lg:max-w-6xl lg:px-8">
         <h1 className="sr-only">专题研究</h1>
+        <TopicPlanPreview />
         <div className="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-12">
           {/* 大屏左栏：我的专题，随时切换 */}
           <aside className="hidden lg:block">
@@ -451,7 +456,7 @@ export default function ResearchPage() {
                   className={`flex h-9 w-full items-center justify-center gap-1.5 rounded-lg text-sm font-medium transition-colors ${
                     current
                       ? 'border border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:text-gray-900'
-                      : 'border border-blue-200 bg-blue-50 text-blue-700'
+                      : 'border border-accent-200 bg-accent-50 text-accent-700'
                   }`}
                 >
                   <span aria-hidden="true">＋</span> 新专题
@@ -492,6 +497,7 @@ export default function ResearchPage() {
           </aside>
 
           <div className="min-w-0">
+            {current && <TopicTrackingControls topic={current.topic} />}
             {isStaticSite && (
               <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-relaxed text-amber-900">
                 备用站不能检索新专题，只能看已保存的。要搜新主题请到主站{' '}
@@ -520,12 +526,12 @@ export default function ResearchPage() {
                       placeholder="例如：游戏中的同伴冲突"
                       maxLength={80}
                       disabled={busy}
-                      className="h-11 min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-3 text-[15px] outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-gray-100"
+                      className="h-11 min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-3 text-[15px] outline-none focus:border-accent-500 focus:ring-2 focus:ring-accent-100 disabled:bg-gray-100"
                     />
                     <button
                       type="submit"
                       disabled={busy || !normalizeTopic(input)}
-                      className="h-11 flex-shrink-0 rounded-lg bg-blue-600 px-4 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:bg-gray-300"
+                      className="h-11 flex-shrink-0 rounded-lg bg-accent-600 px-4 text-sm font-medium text-white transition-colors hover:bg-accent-700 disabled:bg-gray-300"
                     >
                       {phase === 'searching' ? '检索中…' : '检索'}
                     </button>
@@ -556,7 +562,7 @@ export default function ResearchPage() {
             )}
 
             {notice && (
-              <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</div>
+              <div className="mt-4 rounded-lg border border-accent-200 bg-accent-50 px-3 py-2 text-sm text-accent-800">{notice}</div>
             )}
 
             {phase === 'searching' && !current && (
@@ -644,7 +650,7 @@ export default function ResearchPage() {
                 )}
 
                 {/* 综述 */}
-                <section className="mt-6 rounded-xl border border-blue-100 bg-white p-5">
+                <section className="mt-6 rounded-xl border border-accent-100 bg-white p-5">
                   <div className="flex items-center justify-between gap-3">
                     <h3 className="text-sm font-semibold text-gray-900">研究综述</h3>
                     {review && !isStaticSite && (
@@ -692,7 +698,7 @@ export default function ResearchPage() {
                         type="button"
                         disabled={busy || current.papers.length === 0}
                         onClick={() => void generateReview()}
-                        className="mt-3 h-9 rounded-lg bg-blue-600 px-4 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:bg-gray-300"
+                        className="mt-3 h-9 rounded-lg bg-accent-600 px-4 text-sm font-medium text-white transition-colors hover:bg-accent-700 disabled:bg-gray-300"
                       >
                         {phase === 'screening' ? '等筛选完成…' : '生成综述'}
                       </button>

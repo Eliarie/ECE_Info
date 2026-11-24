@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import './globals.css'
 import AccountProvider from '@/components/AccountProvider'
 import SitePreferences from '@/components/SitePreferences'
+import PlanPreviewProvider from '@/components/PlanPreviewProvider'
 
 export const metadata: Metadata = {
   title: '学前教育前沿',
@@ -11,7 +12,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="zh-CN">
-      <body className="bg-white text-gray-900 antialiased"><AccountProvider><SitePreferences>{children}</SitePreferences></AccountProvider></body>
+      <body className="antialiased"><AccountProvider><SitePreferences><PlanPreviewProvider>{children}</PlanPreviewProvider></SitePreferences></AccountProvider></body>
     </html>
   )
 }

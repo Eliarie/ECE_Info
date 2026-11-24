@@ -42,7 +42,7 @@ export default function ArticleCard({ article, bookmarked, onToggleBookmark, lan
       )}
       <div className="flex items-start gap-2">
         <a href={article.source_url} target="_blank" rel="noopener noreferrer" className="group flex-1 min-w-0">
-          <h3 className="text-base font-medium text-gray-900 group-hover:text-blue-600 leading-snug">
+          <h3 className="text-base font-medium text-gray-900 group-hover:text-accent-600 leading-snug">
             {title}
           </h3>
         </a>
@@ -81,7 +81,7 @@ export default function ArticleCard({ article, bookmarked, onToggleBookmark, lan
           {abstract.length > 150 && (
             <button
               onClick={() => setExpanded(!expanded)}
-              className="text-xs text-blue-500 mt-1 hover:underline"
+              className="text-xs text-accent-500 mt-1 hover:underline"
             >
               {expanded ? text.collapse : text.expand}
             </button>

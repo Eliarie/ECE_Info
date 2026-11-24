@@ -1,5 +1,7 @@
 'use client'
 
+import { isLocalDesignPreview, syncStorage } from './previewIsolation'
+
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { getBookmarkDeviceId, getSyncedDeviceId, markSyncedDevice, RESEARCH_SYNCED_DEVICE_KEY } from '@/lib/useBookmarks'
@@ -21,7 +23,7 @@ type RemoteEntry = { topic: string; created_at: string; updated_at: string; data
 
 const readLocal = (): ResearchEntry[] => {
   try {
-    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]')
+    const parsed = JSON.parse(syncStorage.getItem(STORAGE_KEY) ?? '[]')
     return Array.isArray(parsed) ? (parsed as ResearchEntry[]) : []
   } catch {
     return []
@@ -30,7 +32,7 @@ const readLocal = (): ResearchEntry[] => {
 
 const writeLocal = (entries: ResearchEntry[]) => {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(entries))
+    syncStorage.setItem(STORAGE_KEY, JSON.stringify(entries))
   } catch (error) {
     console.error('Research topics local save error:', error)
   }
@@ -60,7 +62,8 @@ const mergeWithRemote = (local: ResearchEntry[], remote: RemoteEntry[]): Researc
 }
 
 // 「专题研究」：每个专题存一份检索结果和综述。本地立即可用；与收藏共用同一个同步码跨设备同步。
-export function useResearchTopics(client: SupabaseClient | null) {
+export function useResearchTopics(sourceClient: SupabaseClient | null) {
+  const client = isLocalDesignPreview() ? null : sourceClient
   const [entries, setEntries] = useState<ResearchEntry[]>([])
   const [loaded, setLoaded] = useState(false)
   const entriesRef = useRef<ResearchEntry[]>([])

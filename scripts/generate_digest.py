@@ -57,7 +57,7 @@ IN_CI = os.environ.get("GITHUB_ACTIONS") == "true"
 
 def ensure_digests_table() -> bool:
     try:
-        supabase.table("weekly_digests").select("id").limit(1).execute()
+        load_digest_row(None)
         return True
     except Exception as e:
         msg = str(e)
@@ -147,10 +147,10 @@ def _chat_json(prompt: str, max_tokens: int = 2000, temperature: float = 0.4) ->
             return json.loads(raw)
         except Exception as error:
             last_error = error
-            print(f"    [WARN] 第 {attempt}/{REQUEST_RETRIES} 次失败: {error}")
+            print(f"    [WARN] 第 {attempt}/{REQUEST_RETRIES} 次失败: {_safe_error(error)}")
             if attempt < REQUEST_RETRIES:
                 time.sleep(min(2 ** attempt, 8))
-    raise RuntimeError(str(last_error))
+    raise RuntimeError(_safe_error(last_error)) from None
 
 
 def generate_overview(articles: list[dict]) -> tuple[str, str]:
@@ -262,6 +262,13 @@ def _generate_highlights_title_only(articles: list[dict]) -> list[dict]:
 
 
 def load_digest_row(week_start: str | None) -> dict | None:
+    try:
+        rows = supabase.rpc("list_weekly_digest_metadata", {"p_to_week_start": week_start, "p_limit": 1}).execute().data or []
+        return rows[0] if rows and (not week_start or rows[0]["week_start"] == week_start) else None
+    except Exception as error:
+        if getattr(error, "code", None) != "PGRST202":
+            raise
+    # Compatibility only before the additive RPC migration exists.
     query = supabase.table("weekly_digests").select("week_start,week_end,article_ids")
     if week_start:
         query = query.eq("week_start", week_start)
@@ -269,6 +276,19 @@ def load_digest_row(week_start: str | None) -> dict | None:
         query = query.order("week_start", desc=True)
     rows = query.limit(1).execute().data or []
     return rows[0] if rows else None
+
+
+def save_digest_row(payload: dict) -> None:
+    if not INTEREST_JOB_TOKEN:
+        raise RuntimeError("Weekly publishing requires the configured job credential")
+    try:
+        supabase.rpc("save_weekly_digest_for_job", {"p_job_token": INTEREST_JOB_TOKEN, "p_payload": payload}).execute()
+    except Exception as error:
+        # Before migration, old public writes remain available. After migration,
+        # any credential/permission/provider failure must fail closed.
+        if getattr(error, "code", None) != "PGRST202":
+            raise
+        supabase.table("weekly_digests").upsert(payload, on_conflict="week_start").execute()
 
 
 def load_articles_in_order(ids: list[str]) -> list[dict | None]:
@@ -349,6 +369,11 @@ def generate_interest_overview(
 
 def load_interest_window(week_start: str) -> list[dict]:
     """截至 week_start（含）最近 INTEREST_WINDOW_WEEKS 期周报，新的在前。"""
+    try:
+        return supabase.rpc("list_weekly_digest_metadata", {"p_to_week_start": week_start, "p_limit": INTEREST_WINDOW_WEEKS}).execute().data or []
+    except Exception as error:
+        if getattr(error, "code", None) != "PGRST202":
+            raise
     return (
         supabase.table("weekly_digests")
         .select("week_start,week_end,article_ids")
@@ -363,8 +388,8 @@ def _safe_error(error: Exception) -> str:
     # PostgREST 的 details 可能带整行数据（同步码、兴趣原文），公开日志里只留错误码和消息
     code = getattr(error, "code", None)
     message = getattr(error, "message", None)
-    if IN_CI and (code or message):
-        return f"{code or ''} {message or ''}".strip()
+    if IN_CI:
+        return str(code or type(error).__name__)
     return str(error)
 
 
@@ -544,17 +569,20 @@ def run() -> None:
     }
 
     try:
-        supabase.table("weekly_digests").upsert(payload, on_conflict="week_start").execute()
+        save_digest_row(payload)
     except Exception as error:
-        print(f"[ERR] 写入 weekly_digests 失败: {error}")
+        print(f"[ERR] 写入 weekly_digests 失败: {_safe_error(error)}")
         raise SystemExit(1)
 
     print(f"[OK] 已写入（{len(article_ids)} 篇，{len(highlights)} 条分点）")
-    print("概览：")
-    print(overview_zh)
+    # Actions logs are public; a paid digest must not be published there.
 
     generate_interest_digests(week_start.isoformat(), dry_run=False)
 
 
 if __name__ == "__main__":
-    run()
+    try:
+        run()
+    except Exception as error:
+        print(f"[ERR] 周报任务失败: {_safe_error(error)}")
+        raise SystemExit(1) from None

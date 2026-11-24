@@ -4,6 +4,8 @@ import { createContext, useContext, useEffect, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { browserClient } from '@/lib/browserClient'
 import { prepareAccountStorage } from '@/lib/accountStorage'
+import { capturePendingInvite, initializeAccountMembership } from '@/lib/membershipClient'
+import { isLocalDesignPreview } from '@/lib/previewIsolation'
 
 const AccountContext = createContext<{ user: User | null; recovery: boolean; finishRecovery: () => void }>({
   user: null, recovery: false, finishRecovery: () => {},
@@ -17,6 +19,8 @@ export default function AccountProvider({ children }: { children: React.ReactNod
   const [error, setError] = useState(false)
 
   useEffect(() => {
+    if (isLocalDesignPreview()) { setReady(true); return }
+    try { capturePendingInvite(window.localStorage, window.location.search) } catch { /* Storage may be disabled. */ }
     const client = browserClient
     if (!client) return
     let cancelled = false
@@ -41,6 +45,11 @@ export default function AccountProvider({ children }: { children: React.ReactNod
         initialized = true
         setUser(data.session?.user ?? null)
         setReady(true)
+        // Existing account data remains available even if membership is offline.
+        // This runs outside the Auth event callback, after account storage is safe.
+        if (data.session?.user.email_confirmed_at) {
+          void initializeAccountMembership(data.session.access_token, window.localStorage).catch(() => {})
+        }
       } catch {
         if (!cancelled) setError(true)
       }

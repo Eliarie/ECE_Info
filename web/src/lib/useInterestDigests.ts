@@ -1,5 +1,7 @@
 'use client'
 
+import { isLocalDesignPreview, syncStorage } from './previewIsolation'
+
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { getBookmarkDeviceId, getSyncedDeviceId, INTEREST_SYNCED_DEVICE_KEY, markSyncedDevice } from '@/lib/useBookmarks'
@@ -32,16 +34,16 @@ const sortDigests = (digests: InterestDigest[]) =>
 
 const readLocal = (): InterestEntry[] => {
   try {
-    const saved = localStorage.getItem(STORAGE_KEY)
+    const saved = syncStorage.getItem(STORAGE_KEY)
     if (saved) {
       const parsed = JSON.parse(saved) as InterestEntry[]
       if (Array.isArray(parsed)) {
         return parsed.map((e) => ({ ...e, unsyncedWeeks: e.unsyncedWeeks ?? [] }))
       }
     }
-    const legacyInterest = normalizeInterest(localStorage.getItem(LEGACY_INTEREST_KEY) ?? '')
+    const legacyInterest = normalizeInterest(syncStorage.getItem(LEGACY_INTEREST_KEY) ?? '')
     if (!legacyInterest) return []
-    const legacyCache = JSON.parse(localStorage.getItem(LEGACY_CACHE_KEY) ?? 'null') as
+    const legacyCache = JSON.parse(syncStorage.getItem(LEGACY_CACHE_KEY) ?? 'null') as
       | { interest: string; week_start: string; overview_zh: string; overview_en: string }
       | null
     const digests =
@@ -62,9 +64,9 @@ const readLocal = (): InterestEntry[] => {
 
 const writeLocal = (entries: InterestEntry[]) => {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(entries))
-    localStorage.removeItem(LEGACY_INTEREST_KEY)
-    localStorage.removeItem(LEGACY_CACHE_KEY)
+    syncStorage.setItem(STORAGE_KEY, JSON.stringify(entries))
+    syncStorage.removeItem(LEGACY_INTEREST_KEY)
+    syncStorage.removeItem(LEGACY_CACHE_KEY)
   } catch {}
 }
 
@@ -94,7 +96,8 @@ const mergeWithRemote = (local: InterestEntry[], remote: RemoteEntry[]): Interes
 
 // 专题研究页保留的兴趣速览：每个兴趣按生成期数存档。
 // 本地立即可用；与收藏共用同一个同步码，在 Supabase 上跨设备同步。
-export function useInterestDigests(client: SupabaseClient | null) {
+export function useInterestDigests(sourceClient: SupabaseClient | null) {
+  const client = isLocalDesignPreview() ? null : sourceClient
   const [entries, setEntries] = useState<InterestEntry[]>([])
   const [loaded, setLoaded] = useState(false)
   const entriesRef = useRef<InterestEntry[]>([])

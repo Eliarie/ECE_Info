@@ -6,6 +6,9 @@ import Link from 'next/link'
 import { browserClient as supabase } from '@/lib/browserClient'
 import SiteHeader from '@/components/SiteHeader'
 import LandingPreference from '@/components/LandingPreference'
+import { usePlanPreview } from '@/components/PlanPreviewProvider'
+import { hasWeeklyAccess } from '@/lib/planExperience'
+import { readWeeklyDigest, readWeeklyIssues, type ReadableDigest } from '@/lib/weeklyAccess'
 import { useSitePreferences } from '@/components/SitePreferences'
 import { UI_TEXT } from '@/lib/i18n'
 import { useBookmarks } from '@/lib/useBookmarks'
@@ -31,8 +34,6 @@ const weekEndOf = (weekStart: string) => {
   return date.toISOString().slice(0, 10)
 }
 
-const DIGEST_WEEKS_LIMIT = 52 // 期数下拉框最多列出最近一年
-
 // 按 article_ids 的顺序取回该期论文，编号 1..N 才能和概览里的 [短语](编号) 对上
 const fetchDigestArticles = async (row: WeeklyDigest): Promise<Article[]> => {
   const ids = Array.isArray(row.article_ids) ? row.article_ids : []
@@ -40,7 +41,7 @@ const fetchDigestArticles = async (row: WeeklyDigest): Promise<Article[]> => {
   const { data, error } = await supabase.from('articles').select('*').in('id', ids)
   if (error) {
     console.error('digest articles query error:', error)
-    return []
+    throw new Error('Digest sources unavailable')
   }
   const order = new Map(ids.map((id, i) => [id, i]))
   return ((data ?? []) as Article[]).sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0))
@@ -50,7 +51,7 @@ const toParagraphs = (value: string | null | undefined) =>
   (value ?? '').split(/\n+/).map((p) => p.trim()).filter(Boolean)
 
 const OVERVIEW_LINK_CLASS =
-  'text-blue-700 underline decoration-blue-300/70 underline-offset-[3px] transition-colors hover:text-blue-900 hover:decoration-blue-500'
+  'digest-research-reference underline underline-offset-[3px]'
 
 const paperAnchorId = (articleId: string) => `paper-${articleId}`
 
@@ -120,17 +121,22 @@ export default function HomePage() {
 
 function WeeklyPage() {
   const { language: displayLanguage } = useSitePreferences()
+  const preview = usePlanPreview()
+  const [serverAccess, setServerAccess] = useState<'full' | 'preview'>('preview')
+  const fullDigest = preview.enabled ? hasWeeklyAccess(preview.plan) : serverAccess === 'full'
   // latestDigest：最新一期；digest / articles：页面上正在看的那一期
-  const [latestDigest, setLatestDigest] = useState<WeeklyDigest | null>(null)
-  const [digest, setDigest] = useState<WeeklyDigest | null>(null)
+  const [latestDigest, setLatestDigest] = useState<ReadableDigest | null>(null)
+  const [digest, setDigest] = useState<ReadableDigest | null>(null)
   const [articles, setArticles] = useState<Article[]>([])
   const [digestWeeks, setDigestWeeks] = useState<string[]>([])
   const [pendingWeek, setPendingWeek] = useState<string | null>(null) // 正在加载的那一期，下拉框先停在它上面
   const switchingWeek = pendingWeek !== null
   const [weekLoadFailed, setWeekLoadFailed] = useState(false)
-  const digestCacheRef = useRef<Map<string, { digest: WeeklyDigest; articles: Article[] }>>(new Map())
+  const digestCacheRef = useRef<Map<string, { digest: ReadableDigest; articles: Article[] }>>(new Map())
   const weekRequestRef = useRef(0)
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [loadAttempt, setLoadAttempt] = useState(0)
   const text = UI_TEXT[displayLanguage]
   const { bookmarks, toggleBookmark } = useBookmarks(supabase)
 
@@ -147,33 +153,24 @@ function WeeklyPage() {
     let cancelled = false
     const load = async () => {
       setLoading(true)
-      const [latestResult, weeksResult] = await Promise.all([
-        client.from('weekly_digests').select('*').order('week_start', { ascending: false }).limit(1),
-        client.from('weekly_digests').select('week_start').order('week_start', { ascending: false }).limit(DIGEST_WEEKS_LIMIT),
-      ])
-      if (cancelled) return
-      if (latestResult.error) {
-        console.error('weekly_digests query error:', latestResult.error)
-        setLoading(false)
-        return
-      }
-      if (weeksResult.error) console.error('digest weeks query error:', weeksResult.error)
-      const latest = ((latestResult.data ?? [])[0] ?? null) as WeeklyDigest | null
-      const list = latest ? await fetchDigestArticles(latest) : []
-      if (cancelled) return
-      if (latest) {
-        digestCacheRef.current.set(latest.week_start, { digest: latest, articles: list })
-        const weeks = (weeksResult.data ?? []).map((row) => row.week_start as string)
-        setDigestWeeks(weeks.includes(latest.week_start) ? weeks : [latest.week_start, ...weeks])
-      }
-      setLatestDigest(latest)
-      setDigest(latest)
-      setArticles(list)
-      setLoading(false)
+      setLoadFailed(false)
+      try {
+        const [latest, issueList] = await Promise.all([readWeeklyDigest(client), readWeeklyIssues(client)])
+        const list = latest ? await fetchDigestArticles(latest) : []
+        if (cancelled) return
+        digestCacheRef.current.clear()
+        if (latest) {
+          digestCacheRef.current.set(latest.week_start, { digest: latest, articles: list })
+          setDigestWeeks(issueList.weeks.includes(latest.week_start) ? issueList.weeks : [latest.week_start, ...issueList.weeks])
+        }
+        setServerAccess(latest?.access ?? issueList.access)
+        setLatestDigest(latest); setDigest(latest); setArticles(list)
+      } catch { if (!cancelled) setLoadFailed(true) }
+      finally { if (!cancelled) setLoading(false) }
     }
     void load()
     return () => { cancelled = true }
-  }, [])
+  }, [loadAttempt])
 
   // 切换正在看的那一期；看过的期数缓存在本页，来回切不重复请求
   const selectDigestWeek = useCallback(async (week: string) => {
@@ -185,23 +182,26 @@ function WeeklyPage() {
       setPendingWeek(null)
       setDigest(cached.digest)
       setArticles(cached.articles)
+      setServerAccess(cached.digest.access)
       return
     }
     setPendingWeek(week)
-    const { data, error } = await supabase.from('weekly_digests').select('*').eq('week_start', week).maybeSingle()
-    const row = data as WeeklyDigest | null
-    const list = row ? await fetchDigestArticles(row) : []
-    if (requestId !== weekRequestRef.current) return // 期间又切到了别的期
-    setPendingWeek(null)
-    if (error || !row) {
-      if (error) console.error('weekly_digests week query error:', error)
-      setWeekLoadFailed(true)
-      return
-    }
-    digestCacheRef.current.set(week, { digest: row, articles: list })
-    setDigest(row)
-    setArticles(list)
+    try {
+      const row = await readWeeklyDigest(supabase, week)
+      const list = row ? await fetchDigestArticles(row) : []
+      if (requestId !== weekRequestRef.current) return
+      if (!row) { setWeekLoadFailed(true); return }
+      digestCacheRef.current.set(week, { digest: row, articles: list })
+      setDigest(row); setArticles(list); setServerAccess(row.access)
+    } catch { if (requestId === weekRequestRef.current) setWeekLoadFailed(true) }
+    finally { if (requestId === weekRequestRef.current) setPendingWeek(null) }
   }, [])
+
+  useEffect(() => {
+    if (preview.enabled && !fullDigest && latestDigest && digest?.week_start !== latestDigest.week_start) {
+      void selectDigestWeek(latestDigest.week_start)
+    }
+  }, [preview.enabled, fullDigest, latestDigest, digest?.week_start, selectDigestWeek])
 
   const viewingLatest = !digest || !latestDigest || digest.week_start === latestDigest.week_start
 
@@ -281,31 +281,25 @@ function WeeklyPage() {
 
   const periodControls = digest && (
     <>
-      <div className="flex flex-wrap items-center gap-2">
-        <span
-          className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold ${
-            viewingLatest ? 'bg-blue-600 text-white' : 'bg-gray-200 text-gray-700'
-          }`}
-        >
-          {viewingLatest ? text.digestTitle : text.digestPastTitle}
-        </span>
-        {digestWeeks.length > 1 && (
+      <div className="digest-issue-controls">
+        <label htmlFor="digest-issue-select">{displayLanguage === 'zh' ? '阅读期数' : 'Issue'}</label>
           <select
+            id="digest-issue-select"
             value={pendingWeek ?? digest.week_start}
             onChange={(e) => void selectDigestWeek(e.target.value)}
             aria-label={text.digestWeekSelect}
-            className="h-8 rounded-lg border border-gray-200 bg-white px-2 text-xs text-gray-700 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100"
+            disabled={!fullDigest}
           >
-            {digestWeeks.map((week) => (
+            {(fullDigest ? digestWeeks : latestDigest ? [latestDigest.week_start] : digestWeeks.slice(0, 1)).map((week) => (
               <option key={week} value={week}>{weekLabel(week)}</option>
             ))}
           </select>
-        )}
+        {!fullDigest && (preview.enabled ? <button type="button" className="digest-inline-link text-xs underline" onClick={() => preview.setPlan('weekly')}>{displayLanguage === 'zh' ? '预览往期阅读' : 'Preview archive access'}</button> : <Link href="/account/#account-plans" className="digest-inline-link text-xs underline">{displayLanguage === 'zh' ? '查看 Plus 方案' : 'Explore Plus'}</Link>)}
         {!viewingLatest && latestDigest && (
           <button
             type="button"
             onClick={() => void selectDigestWeek(latestDigest.week_start)}
-            className="h-8 rounded-lg px-2 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-50 hover:text-blue-900"
+            className="digest-inline-link text-xs underline"
           >
             {text.digestBackToLatest}
           </button>
@@ -328,7 +322,7 @@ function WeeklyPage() {
             <p className="font-medium">{text.missingEnvTitle}</p>
             <p className="mt-2">{text.missingEnvBody}</p>
           </div>
-        ) : !digest ? (
+        ) : loadFailed ? <div className="py-20 text-sm text-gray-600" role="alert"><p>{displayLanguage === 'zh' ? '暂时无法读取周报，请重试。' : 'The digest could not be loaded. Please retry.'}</p><button type="button" className="primary-button mt-4" onClick={() => setLoadAttempt(value => value + 1)}>{displayLanguage === 'zh' ? '重新读取' : 'Try again'}</button></div> : !digest ? (
           <div className="py-24 text-center">
             <p className="text-sm text-gray-500">{text.digestEmpty}</p>
             <Link
@@ -340,19 +334,27 @@ function WeeklyPage() {
           </div>
         ) : (
           <>
+            <header className="digest-intro">
+              <div>
+                <h1>{displayLanguage === 'zh' ? '每周研究速览' : 'Weekly research digest'}</h1>
+                <p>{formatPeriod(digest.week_start, digest.week_end, displayLanguage)}<span aria-hidden="true"> · </span>{(viewingLatest ? text.digestCount : text.digestCountPast)(digest.article_count || orderedArticles.length)}</p>
+              </div>
+              <div>{periodControls}</div>
+            </header>
+            {preview.enabled && <div className="digest-access-note" data-preview-access={preview.plan}>
+              <p>{fullDigest ? (displayLanguage === 'zh' ? '完整阅读：本期解读、论文要点与历史周报。' : 'Full access: the overview, paper findings and past issues.') : (displayLanguage === 'zh' ? '免费阅读：文献摘要、来源与原文链接。完整解读和往期周报属于 Plus 权益。' : 'Free access: abstracts, sources and original links. Full digests and past issues are Plus benefits.')}</p>
+              {preview.plan === 'topic' && <Link href="/research/">{displayLanguage === 'zh' ? '进入主题追踪' : 'Open topic tracking'} <span aria-hidden="true">→</span></Link>}
+              {!fullDigest && <Link href="/account/#account-benefits">{displayLanguage === 'zh' ? '在个人中心查看权益' : 'View benefits in My account'} <span aria-hidden="true">→</span></Link>}
+            </div>}
             <div className="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-12">
               {/* 大屏左栏：期数、本期目录，滚动时固定 */}
               <aside className="hidden lg:block">
                 <div className="sticky top-40 max-h-[calc(100vh-11rem)] space-y-8 overflow-y-auto pb-6 pr-1">
-                  <div>
-                    <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-gray-400">{text.digestPeriodLabel}</p>
-                    {periodControls}
-                  </div>
                   {highlights.length > 0 && (
                     <nav aria-label={text.digestTocTitle}>
                       <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-gray-400">
                         {text.digestTocTitle}
-                        <span className="ml-1.5 font-normal normal-case tracking-normal text-gray-300">{highlights.length}</span>
+                        <span className="ml-1.5 font-normal normal-case tracking-normal text-gray-400">{highlights.length}</span>
                       </p>
                       <ol className="space-y-0.5">
                         {highlights.map((h, i) => (
@@ -366,7 +368,7 @@ function WeeklyPage() {
                               }}
                               className="flex gap-2 rounded-md px-2 py-1.5 text-[13px] leading-snug text-gray-600 transition-colors hover:bg-white hover:text-gray-900"
                             >
-                              <span className="w-4 flex-shrink-0 text-right text-gray-300">{i + 1}</span>
+                              <span className="w-4 flex-shrink-0 text-right text-gray-400">{i + 1}</span>
                               <span className="line-clamp-2">{articleTitle(h.article)}</span>
                             </a>
                           </li>
@@ -378,30 +380,21 @@ function WeeklyPage() {
               </aside>
 
               <div className="min-w-0">
-                <div className="lg:hidden">{periodControls}</div>
-                <h2 className="mt-4 text-3xl lg:mt-0 font-bold tracking-tight text-gray-900 sm:text-4xl">
-                  {formatPeriod(digest.week_start, digest.week_end, displayLanguage)}
-                </h2>
-                <p className="mt-2 text-sm text-gray-500">
-                  {(viewingLatest ? text.digestCount : text.digestCountPast)(digest.article_count || orderedArticles.length)}
-                  <span className="mx-1.5 text-gray-300">·</span>
-                  {displayLanguage === 'zh' ? 'AI 自动生成' : 'AI-generated'}
-                </p>
 
                 {/* 正在看的这一期：切换期数时先淡出旧内容 */}
                 <div aria-busy={switchingWeek} className={`transition-opacity ${switchingWeek ? 'opacity-50' : ''}`}>
                   {/* 综合概览 */}
-                  <section className="mt-10">
+                  <section className="digest-overview">
                     <div className="flex items-center justify-between gap-3">
-                      <h3 className="text-xs font-semibold uppercase tracking-widest text-gray-400">
+                      <h2 className="text-xs font-semibold uppercase tracking-widest text-gray-400">
                         {viewingLatest ? text.digestOverviewTitle : text.digestOverviewTitlePast}
-                      </h3>
-                      <button
+                      </h2>
+                      {fullDigest && <button
                         type="button"
                         onClick={toggleOverview}
                         aria-expanded={!overviewCollapsed}
                         aria-controls="digest-overview-body"
-                        className="-mr-2 inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                        className="-mr-2 inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
                       >
                         {overviewCollapsed ? text.digestOverviewExpand : text.digestOverviewCollapse}
                         <svg
@@ -418,15 +411,18 @@ function WeeklyPage() {
                         >
                           <path d="m6 9 6 6 6-6" />
                         </svg>
-                      </button>
+                      </button>}
                     </div>
                     <div id="digest-overview-body">
-                      {overviewCollapsed ? (
+                      {!fullDigest ? <div className="digest-free-preview">
+                        <p>{(overviewParagraphs[0] ?? '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').slice(0, 135)}…</p>
+                        <div className="digest-reading-gate"><strong>{displayLanguage === 'zh' ? '继续读本周完整解读' : 'Read the full weekly overview'}</strong><p>{displayLanguage === 'zh' ? 'Plus 可读完整综述、论文结论与往期周报。下方文献摘要与原文入口免费。' : 'Plus members can read the full overview, findings and archive. Abstracts and source links below are free.'}</p>{preview.enabled ? <button type="button" onClick={() => preview.setPlan('weekly')}>{displayLanguage === 'zh' ? '以 Plus 身份预览' : 'Preview as Plus'}</button> : <Link href="/account/#account-plans">{displayLanguage === 'zh' ? '查看 Plus 权益' : 'View Plus benefits'}</Link>}</div>
+                      </div> : overviewCollapsed ? (
                         // 收起时只露出开头两行，点一下展开
                         <button
                           type="button"
                           onClick={toggleOverview}
-                          className="mt-3 block w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                          className="mt-3 block w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
                         >
                           <span className="line-clamp-2 text-[16px] leading-8 text-gray-500">
                             {(overviewParagraphs[0] ?? '').replace(/\[([^\]]+)\]\(\d+\)/g, '$1')}
@@ -452,12 +448,12 @@ function WeeklyPage() {
 
                   {/* 本期内容 */}
                   <section>
-                    <h3 className="flex items-center gap-2 text-base font-semibold text-gray-900">
+                    <h2 className="flex items-center gap-2 text-base font-semibold text-gray-900">
                       {viewingLatest ? text.digestHighlightsTitle : text.digestHighlightsTitlePast}
                       <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-medium text-gray-500">
                         {digest.article_count || highlights.length}
                       </span>
-                    </h3>
+                    </h2>
 
                     {highlights.length === 0 ? (
                       <p className="mt-4 rounded-xl border border-gray-200 bg-white px-5 py-10 text-center text-sm text-gray-400">
@@ -476,9 +472,9 @@ function WeeklyPage() {
                               key={h.article_id}
                               id={paperAnchorId(h.article_id)}
                               tabIndex={-1}
-                              className={`scroll-mt-40 rounded-xl border p-5 transition-all duration-500 focus:outline-none ${
+                              className={`digest-paper scroll-mt-40 rounded-xl border p-5 transition-colors focus:outline-none ${
                                 flashId === h.article_id
-                                  ? 'border-blue-400 bg-blue-50/60 shadow-md ring-2 ring-blue-200'
+                                  ? 'border-accent-400 bg-accent-50/60 shadow-md ring-2 ring-accent-200'
                                   : 'border-gray-200 bg-white hover:border-gray-300 hover:shadow-sm'
                               }`}
                             >
@@ -488,7 +484,7 @@ function WeeklyPage() {
                                     href={h.article.source_url}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="text-[15px] font-semibold leading-snug text-blue-700 underline decoration-blue-300/70 underline-offset-[3px] transition-colors hover:text-blue-900 hover:decoration-blue-500"
+                                    className="digest-paper-title font-semibold text-gray-900 hover:underline underline-offset-[3px]"
                                   >
                                     {title}
                                   </a>
@@ -501,7 +497,7 @@ function WeeklyPage() {
                                   aria-pressed={saved}
                                   aria-label={saved ? text.removeBookmark : text.addBookmark}
                                   title={saved ? text.removeBookmark : text.addBookmark}
-                                  className={`-mr-1 -mt-1 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                                  className={`-mr-1 -mt-1 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 ${
                                     saved
                                       ? 'text-amber-500 hover:bg-amber-50 hover:text-amber-600'
                                       : 'text-gray-300 hover:bg-gray-50 hover:text-gray-500'
@@ -524,10 +520,10 @@ function WeeklyPage() {
                                 {h.article?.source_name}
                                 {date ? ` · ${date}` : ''}
                               </p>
-                              <div className="mt-3 space-y-2">
+                              {!fullDigest ? <p className="mt-3 text-sm leading-relaxed text-gray-600">{(displayLanguage === 'zh' ? h.article?.abstract_zh || h.article?.abstract_original : h.article?.abstract_original || h.article?.abstract_zh)?.slice(0, 220) || (displayLanguage === 'zh' ? '暂无摘要，可通过标题查看原文。' : 'No abstract available. Open the title for the original source.')}</p> : <div className="mt-3 space-y-2">
                                 {result && (
                                   <p className="text-sm leading-relaxed text-gray-700">
-                                    <span className="mr-1.5 inline-flex items-center rounded bg-blue-50 px-1.5 py-0.5 text-xs font-medium text-blue-700">
+                                    <span className="digest-result-label mr-1.5 inline-flex items-center rounded px-1.5 py-0.5 text-xs font-medium">
                                       {text.digestResult}
                                     </span>
                                     {result}
@@ -541,7 +537,7 @@ function WeeklyPage() {
                                     {core}
                                   </p>
                                 )}
-                              </div>
+                              </div>}
                             </article>
                           )
                         })}

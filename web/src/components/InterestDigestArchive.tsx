@@ -59,7 +59,7 @@ export default function InterestDigestArchive({ client }: { client: SupabaseClie
       const url = links.get(match[2].toLowerCase())
       parts.push(url ? (
         <a key={match.index} href={url} target="_blank" rel="noopener noreferrer"
-          className="text-blue-700 underline underline-offset-2 hover:text-blue-900">{match[1]}</a>
+          className="text-accent-700 underline underline-offset-2 hover:text-accent-900">{match[1]}</a>
       ) : match[1])
       start = match.index! + match[0].length
     }
@@ -71,7 +71,7 @@ export default function InterestDigestArchive({ client }: { client: SupabaseClie
 
   return (
     <details className="mt-8 rounded-xl border border-gray-200 bg-white p-4 sm:p-5">
-      <summary className="cursor-pointer text-sm font-semibold text-gray-700 focus-visible:outline-blue-500">
+      <summary className="cursor-pointer text-sm font-semibold text-gray-700 focus-visible:outline-accent-500">
         已保存的兴趣速览{entries.length > 0 ? `（${entries.length}）` : ''}
       </summary>
       {!loaded && entries.length === 0 ? <p className="mt-3 text-sm text-gray-400">加载中…</p> : entry && (

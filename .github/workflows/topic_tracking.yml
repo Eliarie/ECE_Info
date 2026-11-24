@@ -1,0 +1,38 @@
+name: 每周主题追踪
+on:
+  schedule:
+    - cron: '10 20 * * *' # 每天北京时间04:10检查到期主题；成功后间隔7天
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: '仅查询待办数量，不调用OpenAlex、不写回'
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: ece-topic-tracking
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: 检查到期主题
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          INTEREST_DIGEST_JOB_TOKEN: ${{ secrets.INTEREST_DIGEST_JOB_TOKEN }}
+          OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+          OPENALEX_EMAIL: ${{ secrets.OPENALEX_EMAIL }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "$DRY_RUN" != "false" ]; then
+            python scripts/update_tracked_topics.py --dry-run
+          else
+            python scripts/update_tracked_topics.py --apply
+          fi

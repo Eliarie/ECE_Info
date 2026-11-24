@@ -1,5 +1,7 @@
 'use client'
 
+import { isLocalDesignPreview, syncStorage } from './previewIsolation'
+
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -17,7 +19,7 @@ type PendingChanges = Record<string, boolean>
 
 const readJson = <T,>(key: string, fallback: T): T => {
   try {
-    const saved = localStorage.getItem(key)
+    const saved = syncStorage.getItem(key)
     return saved ? (JSON.parse(saved) as T) : fallback
   } catch {
     return fallback
@@ -25,41 +27,41 @@ const readJson = <T,>(key: string, fallback: T): T => {
 }
 
 const writeJson = (key: string, value: unknown) => {
-  try { localStorage.setItem(key, JSON.stringify(value)) } catch {}
+  try { syncStorage.setItem(key, JSON.stringify(value)) } catch {}
 }
 
 export const getSyncedDeviceId = (key: string) => {
-  try { return localStorage.getItem(key) } catch { return null }
+  try { return syncStorage.getItem(key) } catch { return null }
 }
 
 export const markSyncedDevice = (key: string, deviceId: string) => {
-  try { localStorage.setItem(key, deviceId) } catch {}
+  try { syncStorage.setItem(key, deviceId) } catch {}
 }
 
 // Keep old anonymous links compatible. Signed-in accounts always retain their
 // server-assigned namespace; account login is the only sync entry in the UI.
 export const getBookmarkDeviceId = () => {
   const params = new URLSearchParams(window.location.search)
-  const sharedId = params.get('bookmark_sync')
-  const owner = localStorage.getItem('ece_data_owner')
+  const sharedId = isLocalDesignPreview() ? null : params.get('bookmark_sync')
+  const owner = syncStorage.getItem('ece_data_owner')
   const signedIn = Boolean(owner && owner !== 'guest')
   if (!signedIn && sharedId && /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(sharedId)) {
-    const previousId = localStorage.getItem(BOOKMARK_DEVICE_KEY)
+    const previousId = syncStorage.getItem(BOOKMARK_DEVICE_KEY)
     if (previousId && previousId !== sharedId) {
       // 本机原来的数据属于旧同步码：记下来，收藏、兴趣和专题同步时会把它们并进新的同步组
       for (const key of SYNCED_DEVICE_KEYS) {
-        if (!localStorage.getItem(key)) localStorage.setItem(key, previousId)
+        if (!syncStorage.getItem(key)) syncStorage.setItem(key, previousId)
       }
     }
-    localStorage.setItem(BOOKMARK_DEVICE_KEY, sharedId)
+    syncStorage.setItem(BOOKMARK_DEVICE_KEY, sharedId)
     params.delete('bookmark_sync')
     const clean = `${window.location.pathname}${params.size ? `?${params}` : ''}${window.location.hash}`
     window.history.replaceState({}, '', clean)
   }
-  let deviceId = localStorage.getItem(BOOKMARK_DEVICE_KEY)
+  let deviceId = syncStorage.getItem(BOOKMARK_DEVICE_KEY)
   if (!deviceId) {
     deviceId = crypto.randomUUID()
-    localStorage.setItem(BOOKMARK_DEVICE_KEY, deviceId)
+    syncStorage.setItem(BOOKMARK_DEVICE_KEY, deviceId)
   }
   return deviceId
 }
@@ -67,7 +69,8 @@ export const getBookmarkDeviceId = () => {
 // 速览页与全部文章页共用同一份收藏：本地立即生效，再与 Supabase 同步。
 // 同步码对齐过之后以云端为准，这样在一台设备取消的收藏，另一台设备打开时也会消失；
 // 只有第一次同步（含刚扫码加入）时，才把本机原有的收藏并进去。
-export function useBookmarks(client: SupabaseClient | null) {
+export function useBookmarks(sourceClient: SupabaseClient | null) {
+  const client = isLocalDesignPreview() ? null : sourceClient
   const [bookmarks, setBookmarks] = useState<Set<string>>(new Set())
   const bookmarksRef = useRef<Set<string>>(bookmarks)
   const deviceIdRef = useRef<string | null>(null)

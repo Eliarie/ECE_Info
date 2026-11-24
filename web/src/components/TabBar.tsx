@@ -25,7 +25,7 @@ export default function TabBar({ module, region, language, onModuleChange, onReg
             onClick={() => onModuleChange(m)}
             className={`min-h-11 rounded-t px-2 py-1.5 text-xs font-medium leading-tight transition-colors sm:min-h-0 sm:px-3 lg:px-4 lg:py-2 lg:text-sm ${
               module === m
-                ? 'text-blue-600 border-b-2 border-blue-600'
+                ? 'text-accent-600 border-b-2 border-accent-600'
                 : 'text-gray-500 hover:text-gray-800'
             }`}
           >

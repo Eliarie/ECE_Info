@@ -1,8 +1,8 @@
 /** Prices are integer CNY cents. This catalogue is informational, never payment proof. */
 export const PLAN_CATALOG = {
-  free: { id: 'free', name: '免费浏览', monthlyPriceCents: 0, trackedThemeLimit: 0 },
-  weekly: { id: 'weekly', name: '周报会员', monthlyPriceCents: 399, trackedThemeLimit: 0 },
-  topic: { id: 'topic', name: '主题会员', monthlyPriceCents: 599, trackedThemeLimit: 3 },
+  free: { id: 'free', name: 'Free', monthlyPriceCents: 0, trackedThemeLimit: 0 },
+  weekly: { id: 'weekly', name: 'Plus', monthlyPriceCents: 599, trackedThemeLimit: 0 },
+  topic: { id: 'topic', name: 'Pro', monthlyPriceCents: 999, trackedThemeLimit: 3 },
 } as const
 
 export type MembershipPlan = keyof typeof PLAN_CATALOG
