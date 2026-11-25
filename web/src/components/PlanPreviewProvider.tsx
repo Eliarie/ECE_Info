@@ -37,11 +37,11 @@ export default function PlanPreviewProvider({ children }: { children: React.Reac
   return (
     <Context.Provider value={{ enabled, plan, setPlan }}>
       {enabled && (
-        <aside aria-label={en ? 'Local identity preview' : '本地身份预览'} className="border-b px-4 py-3" style={{ background: '#f7f7f7', borderColor: '#e5e5e5', color: '#262626' }}>
+        <aside aria-label={en ? 'Local identity preview' : '本地身份预览'} className="identity-preview-bar px-4 py-2" style={{ background: '#f7f7f7', borderColor: '#e5e5e5', color: '#262626' }}>
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-semibold">{en ? 'Local design preview' : '本地设计预览'}</p>
-              <p className="mt-1 text-xs leading-relaxed" style={{ color: '#626262' }}>{en ? 'Switch the experience below. Your real account and membership are unaffected.' : '切换下方身份体验，不影响真实账号与会员权益。'}</p>
+              <p className="identity-preview-description text-xs leading-relaxed" style={{ color: '#626262' }}>{en ? 'Switch the experience below. Your real account and membership are unaffected.' : '切换下方身份体验，不影响真实账号与会员权益。'}</p>
             </div>
             <div role="group" aria-label={en ? 'Preview identity' : '预览身份'} className="flex flex-wrap gap-2">
               {PREVIEW_PLANS.map((option) => (

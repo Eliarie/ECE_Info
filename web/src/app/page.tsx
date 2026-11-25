@@ -141,6 +141,25 @@ function WeeklyPage() {
   const { bookmarks, toggleBookmark } = useBookmarks(supabase)
 
   const [overviewCollapsed, setOverviewCollapsed] = useState(false)
+  const [allPapers, setAllPapers] = useState(false)
+  const [spotlightId, setSpotlightId] = useState<string | null>(null)
+  const [pendingJump, setPendingJump] = useState<string | null>(null)
+  useEffect(() => {
+    const sync = () => setAllPapers(new URLSearchParams(window.location.search).get('papers') === 'all')
+    sync()
+    window.addEventListener('popstate', sync)
+    return () => window.removeEventListener('popstate', sync)
+  }, [])
+  useEffect(() => { setSpotlightId(null) }, [digest?.week_start])
+  const changePaperView = (all: boolean) => {
+    setAllPapers(all)
+    const url = new URL(window.location.href)
+    if (all) url.searchParams.set('papers', 'all')
+    else url.searchParams.delete('papers')
+    url.hash = ''
+    window.history.pushState(window.history.state, '', url)
+    window.scrollTo({ top: 0, behavior: 'auto' })
+  }
 
   useEffect(() => {
     document.documentElement.lang = displayLanguage === 'zh' ? 'zh-CN' : 'en'
@@ -215,6 +234,14 @@ function WeeklyPage() {
     return (digest?.highlights ?? []).map((h) => ({ ...h, article: byId.get(h.article_id) }))
   }, [digest, articles])
 
+  const visibleHighlights = useMemo(() => {
+    if (allPapers) return highlights
+    const first = highlights.slice(0, 3)
+    const selected = highlights.find(h => h.article_id === spotlightId)
+    return selected && !first.some(h => h.article_id === selected.article_id)
+      ? [...first.slice(0, 2), selected] : first
+  }, [highlights, allPapers, spotlightId])
+
   const cardIds = useMemo(() => new Set(highlights.map((h) => h.article_id)), [highlights])
 
   const [flashId, setFlashId] = useState<string | null>(null)
@@ -234,10 +261,18 @@ function WeeklyPage() {
 
   // 写入 #paper-xxx，浏览器“返回”可回到概览原位置，链接也能直接分享
   const jumpToPaper = useCallback((articleId: string) => {
-    if (scrollToPaper(articleId, true)) {
-      window.history.pushState(window.history.state, '', `#${paperAnchorId(articleId)}`)
-    }
-  }, [scrollToPaper])
+    setSpotlightId(articleId)
+    setPendingJump(articleId)
+    window.history.pushState(window.history.state, '', `#${paperAnchorId(articleId)}`)
+  }, [])
+
+  useEffect(() => {
+    if (!pendingJump) return
+    const frame = requestAnimationFrame(() => {
+      if (scrollToPaper(pendingJump, true)) setPendingJump(null)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [pendingJump, visibleHighlights, scrollToPaper])
 
   // 带 #paper-xxx 打开页面时，卡片是异步加载的，加载完成后再定位
   const initialHashHandled = useRef(false)
@@ -247,7 +282,7 @@ function WeeklyPage() {
     const hash = decodeURIComponent(window.location.hash.slice(1))
     if (!hash.startsWith('paper-')) return
     const articleId = hash.slice('paper-'.length)
-    if (cardIds.has(articleId)) requestAnimationFrame(() => scrollToPaper(articleId, false))
+    if (cardIds.has(articleId)) { setSpotlightId(articleId); setPendingJump(articleId) }
   }, [cardIds, scrollToPaper])
 
   useEffect(() => () => {
@@ -311,10 +346,10 @@ function WeeklyPage() {
   )
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen reading-page">
       <SiteHeader active="weekly" bookmarkCount={bookmarks.size} />
 
-      <main className="mx-auto max-w-2xl px-4 py-8 sm:py-12 lg:max-w-6xl lg:px-8 lg:py-10">
+      <main className="digest-main">
         {loading ? (
           <div className="py-24 text-center text-sm text-gray-400">{text.loading}</div>
         ) : !hasSupabaseEnv ? (
@@ -336,7 +371,7 @@ function WeeklyPage() {
           <>
             <header className="digest-intro">
               <div>
-                <h1>{displayLanguage === 'zh' ? '每周研究速览' : 'Weekly research digest'}</h1>
+                <h1>{allPapers ? (displayLanguage === 'zh' ? '本期全部文献' : 'All papers in this issue') : (displayLanguage === 'zh' ? '每周研究速览' : 'Weekly research digest')}</h1>
                 <p>{formatPeriod(digest.week_start, digest.week_end, displayLanguage)}<span aria-hidden="true"> · </span>{(viewingLatest ? text.digestCount : text.digestCountPast)(digest.article_count || orderedArticles.length)}</p>
               </div>
               <div>{periodControls}</div>
@@ -346,47 +381,15 @@ function WeeklyPage() {
               {preview.plan === 'topic' && <Link href="/research/">{displayLanguage === 'zh' ? '进入主题追踪' : 'Open topic tracking'} <span aria-hidden="true">→</span></Link>}
               {!fullDigest && <Link href="/account/#account-benefits">{displayLanguage === 'zh' ? '在个人中心查看权益' : 'View benefits in My account'} <span aria-hidden="true">→</span></Link>}
             </div>}
-            <div className="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-12">
-              {/* 大屏左栏：期数、本期目录，滚动时固定 */}
-              <aside className="hidden lg:block">
-                <div className="sticky top-40 max-h-[calc(100vh-11rem)] space-y-8 overflow-y-auto pb-6 pr-1">
-                  {highlights.length > 0 && (
-                    <nav aria-label={text.digestTocTitle}>
-                      <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-gray-400">
-                        {text.digestTocTitle}
-                        <span className="ml-1.5 font-normal normal-case tracking-normal text-gray-400">{highlights.length}</span>
-                      </p>
-                      <ol className="space-y-0.5">
-                        {highlights.map((h, i) => (
-                          <li key={h.article_id}>
-                            <a
-                              href={`#${paperAnchorId(h.article_id)}`}
-                              onClick={(e) => {
-                                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
-                                e.preventDefault()
-                                jumpToPaper(h.article_id)
-                              }}
-                              className="flex gap-2 rounded-md px-2 py-1.5 text-[13px] leading-snug text-gray-600 transition-colors hover:bg-white hover:text-gray-900"
-                            >
-                              <span className="w-4 flex-shrink-0 text-right text-gray-400">{i + 1}</span>
-                              <span className="line-clamp-2">{articleTitle(h.article)}</span>
-                            </a>
-                          </li>
-                        ))}
-                      </ol>
-                    </nav>
-                  )}
-                </div>
-              </aside>
-
+            <div className="digest-reading-layout">
               <div className="min-w-0">
 
                 {/* 正在看的这一期：切换期数时先淡出旧内容 */}
                 <div aria-busy={switchingWeek} className={`transition-opacity ${switchingWeek ? 'opacity-50' : ''}`}>
                   {/* 综合概览 */}
-                  <section className="digest-overview">
+                  <section className="digest-overview" hidden={allPapers}>
                     <div className="flex items-center justify-between gap-3">
-                      <h2 className="text-xs font-semibold uppercase tracking-widest text-gray-400">
+                      <h2 className="digest-overview-title">
                         {viewingLatest ? text.digestOverviewTitle : text.digestOverviewTitlePast}
                       </h2>
                       {fullDigest && <button
@@ -444,16 +447,15 @@ function WeeklyPage() {
                   </section>
 
                   {/* 分隔 */}
-                  <hr className="my-10 border-gray-200" />
+                  <div className="digest-section-space" />
 
                   {/* 本期内容 */}
-                  <section>
-                    <h2 className="flex items-center gap-2 text-base font-semibold text-gray-900">
-                      {viewingLatest ? text.digestHighlightsTitle : text.digestHighlightsTitlePast}
-                      <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-medium text-gray-500">
-                        {digest.article_count || highlights.length}
-                      </span>
-                    </h2>
+                  <section id="digest-papers" aria-labelledby="digest-papers-title">
+                    <div className="digest-papers-heading">
+                      <div><h2 id="digest-papers-title">{allPapers ? (displayLanguage === 'zh' ? '本期文献' : 'Issue papers') : (displayLanguage === 'zh' ? '先读这几篇' : 'Start with these papers')}</h2>
+                      <p>{allPapers ? `${highlights.length} ${displayLanguage === 'zh' ? '篇文献 · 与本期速览对应' : 'papers from this issue'}` : (displayLanguage === 'zh' ? `从本期 ${digest.article_count || highlights.length} 篇中，先展示 ${visibleHighlights.length} 篇` : `Showing ${visibleHighlights.length} papers from this issue`)}</p></div>
+                      {allPapers && <button type="button" onClick={() => changePaperView(false)} className="digest-view-link">{displayLanguage === 'zh' ? '← 返回本周概览' : '← Back to overview'}</button>}
+                    </div>
 
                     {highlights.length === 0 ? (
                       <p className="mt-4 rounded-xl border border-gray-200 bg-white px-5 py-10 text-center text-sm text-gray-400">
@@ -461,7 +463,7 @@ function WeeklyPage() {
                       </p>
                     ) : (
                       <div className="mt-4 space-y-3">
-                        {highlights.map((h) => {
+                        {visibleHighlights.map((h) => {
                           const title = articleTitle(h.article)
                           const date = articleDate(h.article)
                           const result = displayLanguage === 'zh' ? h.result_zh : (h.result_en || h.result_zh)
@@ -499,7 +501,7 @@ function WeeklyPage() {
                                   title={saved ? text.removeBookmark : text.addBookmark}
                                   className={`-mr-1 -mt-1 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 ${
                                     saved
-                                      ? 'text-amber-500 hover:bg-amber-50 hover:text-amber-600'
+                                      ? 'text-gray-700 hover:bg-gray-100 hover:text-gray-900'
                                       : 'text-gray-300 hover:bg-gray-50 hover:text-gray-500'
                                   }`}
                                 >
@@ -543,6 +545,7 @@ function WeeklyPage() {
                         })}
                       </div>
                     )}
+                    {!allPapers && highlights.length > 3 && <button type="button" className="digest-all-papers" onClick={() => changePaperView(true)}>{displayLanguage === 'zh' ? `查看本期全部 ${highlights.length} 篇文献` : `View all ${highlights.length} papers`} <span aria-hidden="true">→</span></button>}
                   </section>
                 </div>
               </div>

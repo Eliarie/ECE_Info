@@ -37,11 +37,13 @@ export default function TopicPlanPreview() {
   }
 
   return (
-    <section aria-labelledby={`${inputId}-title`} className="mb-8 rounded-2xl border p-5 sm:p-6" style={{ background: '#ffffff', borderColor: '#e5e5e5', color: '#262626' }}>
+    <details className="topic-preview-card">
+      <summary className="topic-preview-summary"><span><strong>{en ? 'Ongoing topic tracking' : '持续追踪研究问题'}</strong><span>{en ? 'Pro · up to 3 topics · local example' : 'Pro · 最多 3 个主题 · 本地示例'}</span></span><span className="topic-preview-action">{en ? 'View workspace' : '查看工作区'} <span aria-hidden="true">⌄</span></span></summary>
+      <div className="topic-preview-body">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="mb-2 text-xs font-semibold" style={{ color: '#666666' }}>{en ? 'LOCAL EXAMPLE · TOPIC TRACKING' : '本地示例 · 持续追踪'}</p>
-          <h2 id={`${inputId}-title`} className="text-xl font-semibold">{en ? 'Let a research question keep growing' : '让一个研究问题，持续有新线索'}</h2>
+          <h2 id={`${inputId}-title`} className="text-xl font-semibold">{en ? 'My tracked topics' : '我的追踪主题'}</h2>
         </div>
         {hasTopicTracking(plan) && <span className="rounded-full border px-3 py-1 text-sm" style={{ borderColor: '#d8d8d8' }}>{en ? `${topics.length} / ${limit} example slots` : `${topics.length} / ${limit} 个示例位置`}</span>}
       </div>
@@ -85,6 +87,7 @@ export default function TopicPlanPreview() {
           </div>
         </>
       )}
-    </section>
+      </div>
+    </details>
   )
 }

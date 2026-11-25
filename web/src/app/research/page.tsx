@@ -439,15 +439,14 @@ export default function ResearchPage() {
   const review = current?.review ?? null
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen reading-page">
       <SiteHeader active="research" bookmarkCount={bookmarks.size} />
 
-      <main className="mx-auto max-w-2xl px-4 py-6 sm:py-10 lg:max-w-6xl lg:px-8">
+      <main className="research-main mx-auto max-w-2xl px-4 py-6 sm:py-10 lg:max-w-6xl lg:px-8">
         <h1 className="sr-only">专题研究</h1>
-        <TopicPlanPreview />
-        <div className="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-12">
+        <div className="research-workspace lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-8">
           {/* 大屏左栏：我的专题，随时切换 */}
-          <aside className="hidden lg:block">
+          <aside className="research-library hidden lg:block">
             <div className="sticky top-40 max-h-[calc(100vh-11rem)] overflow-y-auto pb-6 pr-1">
               {!isStaticSite && (
                 <button
@@ -496,7 +495,7 @@ export default function ResearchPage() {
             </div>
           </aside>
 
-          <div className="min-w-0">
+          <div className="research-content min-w-0">
             {current && <TopicTrackingControls topic={current.topic} />}
             {isStaticSite && (
               <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-relaxed text-amber-900">
@@ -506,10 +505,11 @@ export default function ResearchPage() {
             )}
 
             {!current && (
-              <>
-                <h2 className="mb-3 text-xl font-semibold text-gray-900">想要研究的主题</h2>
+              <section className="research-search" aria-labelledby="research-search-title">
+                <p className="research-eyebrow">从一个问题开始</p>
+                <h2 id="research-search-title" className="mb-3 text-xl font-semibold text-gray-900">想要研究的主题</h2>
                 <p className="text-sm leading-relaxed text-gray-600">
-                  输入一个想研究的主题，会去学术数据库里找这个主题下已发表的研究，翻译、筛选后列出来，还可以生成一份简短的研究综述。
+                  检索已发表的研究，阅读中文摘要，再整理成一份研究综述。
                 </p>
                 {!isStaticSite && (
                   <form
@@ -554,8 +554,9 @@ export default function ResearchPage() {
                 <p className="mt-3 text-xs leading-relaxed text-gray-400">
                   可以写时间范围，如「近10年」「2015年以来」。主要检索英文文献（OpenAlex），中文期刊收录较少。
                 </p>
-              </>
+              </section>
             )}
+            <TopicPlanPreview />
 
             {error && (
               <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>
