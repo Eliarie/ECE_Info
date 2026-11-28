@@ -43,13 +43,14 @@ export default function AccountProvider({ children }: { children: React.ReactNod
         if (cancelled) return
         currentUserId = data.session?.user.id ?? null
         initialized = true
+        // Resolve new-user trial eligibility before pages read weekly access.
+        // Membership downtime still leaves existing account data usable.
+        if (data.session?.user.email_confirmed_at) {
+          await initializeAccountMembership(data.session.access_token, window.localStorage).catch(() => {})
+        }
+        if (cancelled) return
         setUser(data.session?.user ?? null)
         setReady(true)
-        // Existing account data remains available even if membership is offline.
-        // This runs outside the Auth event callback, after account storage is safe.
-        if (data.session?.user.email_confirmed_at) {
-          void initializeAccountMembership(data.session.access_token, window.localStorage).catch(() => {})
-        }
       } catch {
         if (!cancelled) setError(true)
       }

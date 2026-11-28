@@ -116,7 +116,7 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
   // 整个栏目每篇的来源和主题（很小），用来算准确的数量；null = 还没取到，先按已载入的算
   const [articleMeta, setArticleMeta] = useState<ArticleMeta[] | null>(null)
   const [scoped, setScoped] = useState<{ key: string; list: Article[]; error?: boolean } | null>(null)
-  const [searchScope, setSearchScope] = useState<'all' | 'current'>('all')
+  const searchScope = 'all' as const
   const [searchAttempt, setSearchAttempt] = useState(0)
   const [loadError, setLoadError] = useState(false)
   const [loadAttempt, setLoadAttempt] = useState(0)
@@ -473,7 +473,6 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
                     onClick={() => setTopicsOpen((open) => !open)}
                     aria-expanded={topicsOpen}
                     aria-controls="mobile-topic-navigation"
-                    aria-label={topicsOpen ? text.hideTopics : text.showTopics}
                     className="flex min-h-10 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-gray-700 transition-colors hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
                   >
                     <span className="font-medium">{text.topicCategory}</span>
@@ -576,18 +575,14 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
               <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{showFavorites ? (displayLanguage === 'zh' ? '我的收藏' : 'My favorites') : (displayLanguage === 'zh' ? '全部文章' : 'All articles')}</h1>
               <p className="mt-2 text-sm leading-relaxed text-slate-600">{showFavorites ? (displayLanguage === 'zh' ? '收藏的论文、实践文章和政策文件，都保存在这里。' : 'Your saved papers, practice articles, and policy documents.') : (displayLanguage === 'zh' ? '查找已收录的论文、实践文章和政策文件。' : 'Find papers, practice articles, and policy documents in the library.')}</p>
             </div>
-            {!showFavorites && <section role="search" aria-label={displayLanguage === 'zh' ? '搜索已收录文章' : 'Search the library'} className="mb-5 rounded-xl border border-slate-200 bg-white p-4">
-              <label htmlFor="article-search" className="mb-2 block text-sm font-medium text-slate-800">{displayLanguage === 'zh' ? '搜索文章' : 'Search articles'}</label>
+            {!showFavorites && <section role="search" aria-label={displayLanguage === 'zh' ? '搜索已收录文章' : 'Search the library'} className="article-search-only mb-5">
+              <label htmlFor="article-search" className="sr-only">{displayLanguage === 'zh' ? '搜索文章' : 'Search articles'}</label>
               <div className="relative">
                 <svg aria-hidden="true" className="pointer-events-none absolute left-3 top-3 text-slate-500" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /></svg>
                 <input id="article-search" type="search" maxLength={300} value={search} onChange={(event) => { setSearch(event.target.value); setPage(1) }} placeholder={displayLanguage === 'zh' ? '输入关键词、标题、期刊或 DOI' : 'Keywords, title, journal, or DOI'} className="h-11 w-full rounded-lg border border-slate-300 bg-white pl-10 pr-16 text-sm text-slate-900 placeholder:text-slate-500 focus:border-sky-700 focus:outline-none focus:ring-2 focus:ring-sky-100" />
                 {search && <button type="button" onClick={() => { setSearch(''); setPage(1); document.getElementById('article-search')?.focus() }} className="absolute right-2 top-1.5 rounded px-2 py-1.5 text-xs text-slate-600 hover:bg-slate-100 focus-visible:ring-2">{displayLanguage === 'zh' ? '清空' : 'Clear'}</button>}
               </div>
-              <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-                <span className="mr-1 text-slate-600">{displayLanguage === 'zh' ? '搜索范围' : 'Search in'}</span>
-                {(['all', 'current'] as const).map((scope) => <button key={scope} type="button" aria-pressed={searchScope === scope} onClick={() => { setSearchScope(scope); setPage(1) }} className={`min-h-8 rounded-full border px-3 focus-visible:ring-2 ${searchScope === scope ? 'border-sky-800 bg-sky-800 text-white' : 'border-slate-300 text-slate-600 hover:bg-slate-50'}`}>{scope === 'all' ? (displayLanguage === 'zh' ? '全部收录' : 'Entire library') : (displayLanguage === 'zh' ? '当前分类' : 'Current category')}</button>)}
-              </div>
-              <p className="mt-2 text-xs leading-relaxed text-slate-600">{displayLanguage === 'zh' ? (searchScope === 'all' ? '同时查找国内外各类资料的中英文标题、摘要、来源和 DOI。' : '按下方栏目、地区、主题和来源缩小搜索范围。') : (searchScope === 'all' ? 'Search titles, abstracts, sources, and DOIs across all categories and regions.' : 'Narrow your search with the category, region, topic, and source filters below.')}</p>
+
             </section>}
             {!showFavorites && !globalSearch && <TabBar
               module={module}
