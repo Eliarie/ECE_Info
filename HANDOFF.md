@@ -1,5 +1,17 @@
 # 交接进度
 
+## 2026-11-28 正式上线完成（最新）
+
+用户授权恢复公开并修正展示：Free本期只显示3篇加锁提示；Plus/Pro显示全部35篇与桌面左侧目录。去掉顶部设计预览条；资料库只有一个输入框，默认全库检索。支付仍占位不收款。
+
+- 实现提交f4a4622已推送origin/main；Vercel项目已resume，production部署dpl_8dDoufAtpYZJaR8eELiKCEnFdDFf Ready，ecepaper.siyan.me与ece-info.vercel.app已别名到新版。此前第一次构建被paused状态阻止，恢复项目后重新构建成功。
+- 正式数据库执行了6项会员/追踪/私有文件/周报保护及Free3篇迁移，作为单事务发布；原12期周报保留，先备份周报、策略及函数到私有production-launch目录。commerce.enabled=true、referral_enabled=true，注册起3天Pro试用；paper_service_enabled=false，未指派管理员。正式迁移通过CLI db query执行，未写入Supabase迁移历史表；之后不能直接db push重放这些文件。
+- 37项Node、33项PGlite隔离SQL、12组本地界面检查通过。正式站390/1440的周报/资料库/账号6组HTTP200、axe零违规、无横向溢出/页面异常；确认Free三篇加锁、无预览条、单搜索、购买按钮禁用。
+- 真实匿名RPC只回3个文献ID/无付费解读，直接表读为空，往期401，公共资料库仍可读。真实会员完整35篇经回滚事务验证，不改变任何账号权益。未验证真实注册确认邮件投递/真实会员付款/私有文件交付；后两项继续关闭。
+- 更新后的主题追踪dry-run46092559664和周报dry-run46092564995均success；原每日文章抓取继续，近期46089782990success。未额外调用模型生成全文或收费订单。
+- GitHub Pages仍取消发布、deploy_pages.yml仍disabled（主站Vercel已恢复）。本机3210保留，截图与检查记录在/Users/freya/lll-work/20261122-ece-membership/internal/production-launch。后续正式使用入口https://ecepaper.siyan.me/。
+
+
 ## 2026-11-28 正式发布准备（最新）
 
 用户已明确授权上线。修正之前误解：Free只显示前3篇并在下方加锁，Plus/Pro直接展示全部论文和桌面左侧目录；取消全部身份默认3篇及二级全部列表。移除顶部设计预览条；资料库只有一个搜索框，默认全库检索。
