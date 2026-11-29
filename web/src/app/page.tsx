@@ -12,9 +12,12 @@ import { readWeeklyDigest, readWeeklyIssues, type ReadableDigest } from '@/lib/w
 import { useSitePreferences } from '@/components/SitePreferences'
 import { UI_TEXT } from '@/lib/i18n'
 import { useBookmarks } from '@/lib/useBookmarks'
+import { isFresh, loadCached, peekCached } from '@/lib/queryCache'
+import { prefetchDefaultSection } from '@/lib/sectionList'
 import type { Article, DigestHighlight, DisplayLanguage, WeeklyDigest } from '@/lib/types'
 
 const hasSupabaseEnv = Boolean(supabase)
+const WEEKLY_FRESH_MS = 5 * 60 * 1000
 
 type LinkableArticle = Pick<Article, 'id' | 'source_url'>
 
@@ -152,22 +155,38 @@ function WeeklyPage() {
     if (!supabase) { setLoading(false); return }
     const client = supabase
     let cancelled = false
+    type WeeklyBundle = { latest: ReadableDigest | null; issueList: Awaited<ReturnType<typeof readWeeklyIssues>>; list: Article[] }
+    const apply = ({ latest, issueList, list }: WeeklyBundle) => {
+      digestCacheRef.current.clear()
+      if (latest) {
+        digestCacheRef.current.set(latest.week_start, { digest: latest, articles: list })
+        setDigestWeeks(issueList.weeks.includes(latest.week_start) ? issueList.weeks : [latest.week_start, ...issueList.weeks])
+      }
+      setServerAccess(latest?.access ?? issueList.access)
+      setLatestDigest(latest); setDigest(latest); setArticles(list)
+    }
     const load = async () => {
-      setLoading(true)
+      // 免费/会员看到的内容不同，缓存按账号区分
+      const { data: { session } } = await client.auth.getSession()
+      const key = `weekly:${session?.user?.id ?? 'anon'}`
+      const cached = peekCached<WeeklyBundle>(key)
+      if (cached && !cancelled) { apply(cached); setLoading(false) }
+      else setLoading(true)
       setLoadFailed(false)
+      if (cached && isFresh(key, WEEKLY_FRESH_MS) && loadAttempt === 0) return
       try {
-        const [latest, issueList] = await Promise.all([readWeeklyDigest(client), readWeeklyIssues(client)])
-        const list = latest ? await fetchDigestArticles(latest) : []
+        const bundle = await loadCached<WeeklyBundle>(key, async () => {
+          const [latest, issueList] = await Promise.all([readWeeklyDigest(client), readWeeklyIssues(client)])
+          const list = latest ? await fetchDigestArticles(latest) : []
+          return { latest, issueList, list }
+        })
         if (cancelled) return
-        digestCacheRef.current.clear()
-        if (latest) {
-          digestCacheRef.current.set(latest.week_start, { digest: latest, articles: list })
-          setDigestWeeks(issueList.weeks.includes(latest.week_start) ? issueList.weeks : [latest.week_start, ...issueList.weeks])
-        }
-        setServerAccess(latest?.access ?? issueList.access)
-        setLatestDigest(latest); setDigest(latest); setArticles(list)
-      } catch { if (!cancelled) setLoadFailed(true) }
-      finally { if (!cancelled) setLoading(false) }
+        apply(bundle)
+      } catch { if (!cancelled && !cached) setLoadFailed(true) }
+      finally {
+        if (!cancelled) setLoading(false)
+        prefetchDefaultSection()
+      }
     }
     void load()
     return () => { cancelled = true }
@@ -269,6 +288,13 @@ function WeeklyPage() {
     : (digest?.summary_en || digest?.summary_zh)
 
   const overviewParagraphs = useMemo(() => toParagraphs(overview), [overview])
+  const previewText = `${(overviewParagraphs[0] ?? '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').slice(0, 135)}…`
+  const ghostParagraphs = useMemo(() => {
+    const seed = previewText.replace(/…$/, '')
+    if (!seed) return []
+    const shift = (n: number) => seed.slice(n) + seed.slice(0, n)
+    return [shift(0) + shift(40).slice(0, 60), shift(70) + shift(20).slice(0, 50)]
+  }, [previewText])
 
   const resolveDigestRef = useMemo(() => byPosition(orderedArticles), [orderedArticles])
   const toggleOverview = () => setOverviewCollapsed((collapsed) => !collapsed)
@@ -403,8 +429,14 @@ function WeeklyPage() {
                     </div>
                     <div id="digest-overview-body">
                       {!fullDigest ? <div className="digest-free-preview">
-                        <p>{(overviewParagraphs[0] ?? '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').slice(0, 135)}…</p>
-                        <div className="digest-reading-gate"><strong>{displayLanguage === 'zh' ? '继续读本周完整解读' : 'Read the full weekly overview'}</strong><p>{displayLanguage === 'zh' ? 'Plus 可读完整综述、论文结论与往期周报。下方文献摘要与原文入口免费。' : 'Plus members can read the full overview, findings and archive. Abstracts and source links below are free.'}</p>{preview.enabled ? <button type="button" onClick={() => preview.setPlan('weekly')}>{displayLanguage === 'zh' ? '以 Plus 身份预览' : 'Preview as Plus'}</button> : <Link href="/account/#account-plans">{displayLanguage === 'zh' ? '查看 Plus 权益' : 'View Plus benefits'}</Link>}</div>
+                        <p>{previewText}</p>
+                        {/* 半透明遮罩：只示意完整解读的篇幅。免费账号拿不到全文，遮罩下是开头文字的模糊复写，不含付费内容 */}
+                        <div className="digest-veil">
+                          <div className="digest-veil-ghost" aria-hidden="true">
+                            {ghostParagraphs.map((paragraph, i) => <p key={i}>{paragraph}</p>)}
+                          </div>
+                          <div className="digest-reading-gate"><strong>{displayLanguage === 'zh' ? '继续读本周完整解读' : 'Read the full weekly overview'}</strong><p>{displayLanguage === 'zh' ? 'Plus 可读完整综述、论文结论与往期周报。下方文献摘要与原文入口免费。' : 'Plus members can read the full overview, findings and archive. Abstracts and source links below are free.'}</p>{preview.enabled ? <button type="button" onClick={() => preview.setPlan('weekly')}>{displayLanguage === 'zh' ? '以 Plus 身份预览' : 'Preview as Plus'}</button> : <Link href="/account/#account-plans">{displayLanguage === 'zh' ? '查看 Plus 权益' : 'View Plus benefits'}</Link>}</div>
+                        </div>
                       </div> : overviewCollapsed ? (
                         // 收起时只露出开头两行，点一下展开
                         <button

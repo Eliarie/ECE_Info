@@ -33,8 +33,20 @@ type SortMode = 'relevance' | 'newest' | 'cited'
 
 const EXAMPLES = ['游戏中的同伴冲突', '近10年 人工智能与幼儿学习', '父母屏幕使用与幼儿语言发展']
 
-const LINK_CLASS =
-  'text-accent-700 underline decoration-accent-300/70 underline-offset-[3px] transition-colors hover:text-accent-900 hover:decoration-accent-500'
+// 每个研究方向的结尾通常是「共识是…；分歧在于…」，单独拎出来做重点
+const TAKEAWAY_MARKERS = ['共识是', '共识在于', '总体而言', '总的来看', '综合来看']
+function splitTakeaway(text: string): { body: string; takeaway: string | null } {
+  let index = -1
+  for (const marker of TAKEAWAY_MARKERS) {
+    const at = text.lastIndexOf(marker)
+    if (at > index) index = at
+  }
+  // 只在句首切分，且正文要留下足够内容，避免把整段都当成重点
+  if (index < 40 || !/[。；;！？]\s*$/.test(text.slice(0, index))) return { body: text, takeaway: null }
+  return { body: text.slice(0, index).trim(), takeaway: text.slice(index).trim() }
+}
+
+const LINK_CLASS = 'research-reference'
 
 const paperAnchor = (key: string) => `paper-${key}`
 
@@ -392,8 +404,11 @@ export default function ResearchPage() {
     setPhase('idle')
   }, [openTopic, removeTopic, updateCurrent])
 
+  const searchInputRef = useRef<HTMLInputElement>(null)
   const backToList = useCallback(() => {
     runIdRef.current++
+    setInput('')
+    window.requestAnimationFrame(() => searchInputRef.current?.focus())
     updateCurrent(null)
     openTopic(null)
     setPhase('idle')
@@ -506,7 +521,7 @@ export default function ResearchPage() {
 
             {!current && (
               <section className="research-search" aria-labelledby="research-search-title">
-                <h2 id="research-search-title" className="text-xl font-semibold text-gray-900">想要研究的主题</h2>
+                <h2 id="research-search-title" className="digest-overview-title">想要研究的主题</h2>
                 {!isStaticSite && (
                   <form
                     className="mt-3 flex gap-2"
@@ -516,6 +531,7 @@ export default function ResearchPage() {
                     }}
                   >
                     <input
+                      ref={searchInputRef}
                       value={input}
                       onChange={(e) => setInput(e.target.value)}
                       aria-label="想要研究的主题"
@@ -533,8 +549,9 @@ export default function ResearchPage() {
                     </button>
                   </form>
                 )}
-                {!isStaticSite && !busy && (
-                  <div className="mt-3 flex flex-wrap gap-2">
+                {!isStaticSite && !busy && !input && (
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <span className="text-xs text-gray-400">试试</span>
                     {EXAMPLES.map((example) => (
                       <button
                         key={example}
@@ -547,7 +564,6 @@ export default function ResearchPage() {
                     ))}
                   </div>
                 )}
-                <p className="mt-3 text-xs leading-relaxed text-gray-500">主要检索英文文献，中文期刊收录较少。</p>
               </section>
             )}
             <TopicPlanPreview />
@@ -602,11 +618,11 @@ export default function ResearchPage() {
                 </button>
                 <h2 className="text-xl font-semibold leading-snug text-gray-900">{current.topic}</h2>
                 <p className="mt-2 text-xs leading-relaxed text-gray-500">
-                  {current.papers.length} 篇 · {yearRange(current)} · 来源 {current.source === 'openalex' ? 'OpenAlex' : 'Crossref'} · 检索于{' '}
+                  {current.papers.length} 篇 · {yearRange(current)} · 来源 {current.source === 'openalex' ? 'OpenAlex' : 'Crossref'}（以英文文献为主）· 检索于{' '}
                   {formatDate(current.searched_at)}
                 </p>
-                <details className="mt-1 text-xs text-gray-500">
-                  <summary className="cursor-pointer select-none">检索式</summary>
+                <details className="research-queries">
+                  <summary>查看本次使用的检索式（{current.queries.length} 条）</summary>
                   <ul className="mt-1 space-y-1 break-words font-mono text-[11px] text-gray-500">
                     {current.queries.map((q) => (
                       <li key={q}>{q}</li>
@@ -645,9 +661,9 @@ export default function ResearchPage() {
                 )}
 
                 {/* 综述 */}
-                <section className="mt-6 rounded-xl border border-accent-100 bg-white p-5">
+                <section className="research-review">
                   <div className="flex items-center justify-between gap-3">
-                    <h3 className="text-sm font-semibold text-gray-900">研究综述</h3>
+                    <h3 className="digest-overview-title">研究综述</h3>
                     {review && !isStaticSite && (
                       <button
                         type="button"
@@ -660,23 +676,25 @@ export default function ResearchPage() {
                     )}
                   </div>
                   {review ? (
-                    <div className="mt-3 space-y-4 text-[15px] leading-relaxed text-gray-800">
-                      {review.overview && <p>{renderRefs(review.overview, papersByKey, jumpToPaper)}</p>}
-                      {review.themes.map((theme, i) => (
-                        <div key={`${i}-${theme.title}`}>
-                          <h4 className="font-semibold text-gray-900">
-                            {i + 1}. {theme.title}
-                          </h4>
-                          <p className="mt-1">{renderRefs(theme.body, papersByKey, jumpToPaper)}</p>
-                        </div>
-                      ))}
+                    <div className="research-review-body">
+                      {review.overview && <p className="research-review-lead">{renderRefs(review.overview, papersByKey, jumpToPaper)}</p>}
+                      {review.themes.map((theme, i) => {
+                        const { body, takeaway } = splitTakeaway(theme.body)
+                        return (
+                          <div key={`${i}-${theme.title}`} className="research-theme">
+                            <h4><span aria-hidden="true">{i + 1}</span>{theme.title}</h4>
+                            <p>{renderRefs(body, papersByKey, jumpToPaper)}</p>
+                            {takeaway && <p className="research-takeaway"><strong>要点</strong>{renderRefs(takeaway, papersByKey, jumpToPaper)}</p>}
+                          </div>
+                        )
+                      })}
                       {review.gaps && (
-                        <div>
-                          <h4 className="font-semibold text-gray-900">还没回答好的问题</h4>
-                          <p className="mt-1">{renderRefs(review.gaps, papersByKey, jumpToPaper)}</p>
+                        <div className="research-theme research-gaps">
+                          <h4><span aria-hidden="true">?</span>还没回答好的问题</h4>
+                          <p>{renderRefs(review.gaps, papersByKey, jumpToPaper)}</p>
                         </div>
                       )}
-                      <p className="text-xs text-gray-400">
+                      <p className="research-review-note">
                         基于 {review.paper_count} 篇相关文章生成于 {formatDate(review.created_at)}，由模型根据标题和摘要归纳，引用前请看原文核实。
                       </p>
                     </div>

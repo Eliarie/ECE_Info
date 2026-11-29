@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect, useMemo, useRef } from 'react'
+import { isFresh, loadCached, peekCached } from '@/lib/queryCache'
+import { INITIAL_LOAD, loadSectionList, SECTION_FRESH_MS, sectionCacheKey, type SectionList } from '@/lib/sectionList'
 import { browserClient as supabase } from '@/lib/browserClient'
 import TabBar from '@/components/TabBar'
 import ArticleCard from '@/components/ArticleCard'
@@ -82,7 +84,6 @@ const buildCoreJournalSetByRegion = (): Record<Region, Set<string>> => {
 const CORE_JOURNAL_NAMES_BY_REGION = buildCoreJournalSetByRegion()
 
 // 列表先载入最新的这么多篇；一个栏目超过这个数时，按来源/主题/搜索筛选改为直接查库
-const INITIAL_LOAD = 500
 const QUERY_BATCH = 1000
 
 // 国内政策：中央文件整体在前，中央与地方各自按正式发布时间由新到旧。
@@ -108,6 +109,7 @@ const sortArticles = (data: Article[], module: Module, region: Region) =>
   })
 
 type ArticleMeta = Pick<Article, 'source_name' | 'topic_tags'>
+
 
 export default function ArticleBrowser({ favorites = false }: { favorites?: boolean }) {
   const [module, setModule] = useState<Module>('research_frontier')
@@ -154,50 +156,34 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
   useEffect(() => {
     if (showFavorites || !supabase) { setArticles([]); setLoading(false); return }
     let cancelled = false
-    setLoading(true)
+    setLoading(!peekCached(sectionCacheKey(module, region)))
     setLoadError(false)
     setSourceFilter('')
     setSourceDropdownOpen(false)
     setTopicsOpen(false)
     setPage(1)
     setActiveTopic(null)
-    const articlesRequest = supabase
-      .from('articles')
-      .select('*')
-      .eq('module', module)
-      .eq('region', region)
-      .order('published_at', { ascending: false, nullsFirst: false })
-      .limit(INITIAL_LOAD)
-
-    const sourcesRequest = supabase
-      .from('sources')
-      .select('name')
-      .eq('module', module)
-      .eq('region', region)
-      .eq('is_active', true)
-      .order('name')
-
-    Promise.all([articlesRequest, sourcesRequest]).then(([articleResult, sourceResult]) => {
-      if (cancelled) return
-      const { data, error } = articleResult
-      if (error) {
-        console.error('Supabase query error:', error)
-        setLoadError(true)
-        setArticles([])
-        setConfiguredSources([])
-        setLoading(false)
-        return
-      }
-      if (sourceResult.error) {
-        console.error('Supabase sources query error:', sourceResult.error)
-        setConfiguredSources([])
-      } else {
-        setConfiguredSources((sourceResult.data ?? []).map((source) => source.name).filter(Boolean))
-      }
-      const sorted = sortArticles((data ?? []) as Article[], module, region)
-      setArticles(sorted)
+    const key = sectionCacheKey(module, region)
+    const cached = peekCached<SectionList>(key)
+    if (cached) {
+      // 先显示上次的结果，后台刷新
+      setConfiguredSources(cached.sources)
+      setArticles(sortArticles(cached.articles, module, region))
       setLoading(false)
-    }).catch(() => { if (!cancelled) { setLoadError(true); setLoading(false) } })
+    }
+    if (cached && isFresh(key, SECTION_FRESH_MS) && loadAttempt === 0) return () => { cancelled = true }
+    loadSectionList(module, region).then((list) => {
+      if (cancelled) return
+      setConfiguredSources(list.sources)
+      setArticles(sortArticles(list.articles, module, region))
+      setLoading(false)
+    }).catch(() => {
+      if (cancelled || cached) return
+      setLoadError(true)
+      setArticles([])
+      setConfiguredSources([])
+      setLoading(false)
+    })
     return () => { cancelled = true }
   }, [module, region, loadAttempt, showFavorites])
 
@@ -207,7 +193,11 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
     if (showFavorites || !supabase) return
     const client = supabase
     let cancelled = false
-    void (async () => {
+    const metaKey = `${sectionCacheKey(module, region)}:meta`
+    const cachedMeta = peekCached<ArticleMeta[]>(metaKey)
+    if (cachedMeta) setArticleMeta(cachedMeta)
+    if (cachedMeta && isFresh(metaKey, SECTION_FRESH_MS)) return
+    void loadCached(metaKey, async () => {
       const rows: ArticleMeta[] = []
       for (let from = 0; ; from += 1000) {
         const { data, error } = await client
@@ -217,16 +207,13 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
           .eq('region', region)
           .order('id')
           .range(from, from + 999)
-        if (cancelled) return
-        if (error) {
-          console.error('Supabase article meta query error:', error)
-          return
-        }
+        if (error) throw error
         rows.push(...((data ?? []) as ArticleMeta[]))
         if (!data || data.length < 1000) break
       }
-      setArticleMeta(rows)
-    })()
+      return rows
+    }).then((rows) => { if (!cancelled) setArticleMeta(rows) })
+      .catch((error) => console.error('Supabase article meta query error:', error))
     return () => { cancelled = true }
   }, [module, region, showFavorites])
 
