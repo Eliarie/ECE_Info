@@ -14,7 +14,9 @@
 - **GitHub 服务器上的可达性（run46275196560）**：17/41。政府网政策文件库、教育部、Harvard、Brookings 正常；约 24 个省市教育厅/局对境外 IP 返回 403/412/超时，本机（国内网络）可达 30/41。OMEP 从境外也被对方断开，暂无数据。
 
 待用户确认：库里 4 条省厅死链（辽宁2、浙江1、云南1）和 2 条 Brookings 活动页（City solutions…、AI in the nursery）未删除；另有 3 条 Brookings 旧条目模块是 policy（应为实践），未改。
-不做：在国内机器上每天跑省市来源（2026-11-29 用户决定不管，境外被拦的约 12 个省每天抓不到，其余来源照常在 GitHub 上自动运行）。
+**国内省市来源本机定时抓取（2026-11-29 用户同意「国内的你可以抓，我打开电脑」）**：本机 launchd 任务 `com.ece.domestic-policy-scrape` 在登录/开机时和每天 9:00 运行 `scripts/local_domestic_scrape.sh`（睡眠错过的 9:00 唤醒后补跑；关机时不跑，下次开机补），只跑 `fetch_policy.py --local-sites`（31 省+5 城市），同一天成功一次后跳过。环境：`~/Library/Application Support/ece-scraper/venv`（uv 按 requirements.txt 建），凭据读仓库根目录 `.env`（不进 Git）。日志 `~/Library/Logs/ece-domestic-policy-scrape.log`。首次运行成功：本机可达 26/36（河北、江西、湖南、广西、西藏、青海、深圳 SSL 握手失败，山东 403，甘肃/成都 412 反爬）。任务从当前工作区运行脚本，切到不含 `--local-sites` 的旧分支会失败。
+  - 立即跑一次：`launchctl kickstart -k gui/$(id -u)/com.ece.domestic-policy-scrape`（当天已成功会跳过；删 `~/Library/Application Support/ece-scraper/last_success_date` 可强制）
+  - 停用：`launchctl bootout gui/$(id -u)/com.ece.domestic-policy-scrape && rm ~/Library/LaunchAgents/com.ece.domestic-policy-scrape.plist`
 
 ## 2026-11-29 支付宝即刻收会员接线 + 界面减负（最新）
 
