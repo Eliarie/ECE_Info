@@ -147,7 +147,7 @@ export default function DocumentServicePanel() {
   if (!user) return <div className={styles.notice}><p>登录后提交论文申请，在账号中查看进度与已交付文件。</p><Link href="/settings/#account" className={styles.link}>登录 / 注册</Link></div>
   return <div className={styles.panel}>
     <div className={styles.heading}><h3>我的论文申请</h3><button type="button" className={styles.button} disabled={state === 'loading'} onClick={() => void refresh()}>刷新进度</button></div>
-    {isAdmin && <div className={styles.tabs} role="group" aria-label="申请范围"><button type="button" className={!adminView ? styles.primary : styles.button} aria-pressed={!adminView} onClick={() => setAdminView(false)}>我的申请</button><button type="button" className={adminView ? styles.primary : styles.button} aria-pressed={adminView} onClick={() => setAdminView(true)}>管理全部申请</button></div>}
+    {isAdmin && <div className={styles.tabs} role="group" aria-label="申请范围"><button type="button" className={styles.button} aria-pressed={!adminView} onClick={() => setAdminView(false)}>我的申请</button><button type="button" className={styles.button} aria-pressed={adminView} onClick={() => setAdminView(true)}>管理全部申请</button></div>}
     {state === 'loading' && <p role="status" className={styles.note}>正在读取申请与服务状态…</p>}
     {state === 'error' && <div role="alert" className={styles.notice}><p>论文服务暂时无法连接，已有记录没有被删除。</p><button type="button" className={styles.button} onClick={() => void refresh()}>重试</button></div>}
     {state === 'ready' && <>

@@ -95,7 +95,7 @@
 .previewNote { margin-top: var(--depth-space-sm); color: var(--site-muted); font-size: var(--depth-text-small); }
 .sectionNav { width: fit-content; max-width: 100%; gap: var(--depth-space-xs); padding: var(--depth-space-xs); margin-top: var(--depth-space-md); border: 1px solid var(--depth-edge); border-radius: var(--depth-radius-small); background: var(--depth-glass); box-shadow: var(--depth-shadow-soft); }
 .sectionNav a { padding: .55rem var(--depth-space-sm); border-radius: var(--site-radius); font-weight: 500; }
-.sectionNav a[aria-current] { color: var(--site-ink); background: var(--site-surface); box-shadow: var(--depth-shadow-soft), inset 0 0 0 1px var(--depth-edge); }
+.sectionNav a[aria-current] { color: var(--site-ink); background: var(--site-surface); box-shadow: var(--depth-shadow-soft), inset 0 0 0 1.5px var(--site-highlight); }
 .section { border-color: var(--depth-edge); border-radius: var(--depth-radius); box-shadow: var(--depth-shadow); padding: var(--depth-space-lg); margin-top: var(--depth-space-md); }
 .section[hidden] { display: none; }
 .benefitOverview { padding: var(--depth-space-md) 0; }

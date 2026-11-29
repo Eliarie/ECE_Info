@@ -494,7 +494,7 @@ export default function ResearchPage() {
                           disabled={busy && !active}
                           aria-current={active ? 'page' : undefined}
                           className={`block w-full rounded-md px-2 py-1.5 text-left transition-colors disabled:opacity-50 ${
-                            active ? 'bg-white text-gray-900 shadow-sm ring-1 ring-gray-200' : 'text-gray-600 hover:bg-white hover:text-gray-900'
+                            active ? 'choice-active' : 'text-gray-600 hover:bg-white hover:text-gray-900'
                           }`}
                         >
                           <span className="block truncate text-[13px] font-medium">{entry.topic}</span>

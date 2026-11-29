@@ -622,7 +622,7 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
                             role="option"
                             aria-selected={sourceFilter === ''}
                             onClick={() => { setSourceFilter(''); setSourceDropdownOpen(false); setPage(1) }}
-                            className={`block w-max min-w-full whitespace-nowrap px-3 py-2 text-left text-sm hover:bg-gray-50 ${sourceFilter === '' ? 'text-accent-600' : 'text-gray-700'}`}
+                            className={`block w-max min-w-full whitespace-nowrap px-3 py-2 text-left text-sm hover:bg-gray-50 ${sourceFilter === '' ? 'option-selected' : 'text-gray-700'}`}
                           >
                             {text.allSources}
                           </button>
@@ -633,7 +633,7 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
                                 role="option"
                                 aria-selected={sourceFilter === CENTRAL_SCOPE}
                                 onClick={() => { setSourceFilter(CENTRAL_SCOPE); setSourceDropdownOpen(false); setPage(1) }}
-                                className={`flex w-full items-center gap-6 border-b border-gray-100 px-3 py-2 text-left text-sm hover:bg-gray-50 ${sourceFilter === CENTRAL_SCOPE ? 'text-accent-600' : 'text-gray-700'}`}
+                                className={`flex w-full items-center gap-6 border-b border-gray-100 px-3 py-2 text-left text-sm hover:bg-gray-50 ${sourceFilter === CENTRAL_SCOPE ? 'option-selected' : 'text-gray-700'}`}
                               >
                                 <span className="font-medium">中央统筹</span>
                                 <span className="ml-auto min-w-7 flex-shrink-0 text-right text-xs text-gray-400">{centralCount}</span>
@@ -650,7 +650,7 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
                                 role="option"
                                 aria-selected={sourceFilter === s}
                                 onClick={() => { setSourceFilter(s); setSourceDropdownOpen(false); setPage(1) }}
-                                className={`flex w-full items-center gap-6 whitespace-nowrap px-3 py-2 text-left text-sm hover:bg-gray-50 ${sourceFilter === s ? 'text-accent-600' : 'text-gray-700'}`}
+                                className={`flex w-full items-center gap-6 whitespace-nowrap px-3 py-2 text-left text-sm hover:bg-gray-50 ${sourceFilter === s ? 'option-selected' : 'text-gray-700'}`}
                                 title={s}
                               >
                                 <span>{s}</span>
@@ -673,7 +673,7 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
                                     role="option"
                                     aria-selected={sourceFilter === key}
                                     onClick={() => { setSourceFilter(key); setSourceDropdownOpen(false); setPage(1) }}
-                                    className={`flex w-full items-center gap-6 whitespace-nowrap px-3 py-2 text-left text-sm hover:bg-gray-50 ${sourceFilter === key ? 'text-accent-600' : 'text-gray-700'}`}
+                                    className={`flex w-full items-center gap-6 whitespace-nowrap px-3 py-2 text-left text-sm hover:bg-gray-50 ${sourceFilter === key ? 'option-selected' : 'text-gray-700'}`}
                                   >
                                     <span>{province}</span>
                                     <span className="ml-auto min-w-7 flex-shrink-0 text-right text-xs text-gray-400">{count}</span>
