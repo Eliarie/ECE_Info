@@ -292,6 +292,19 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(fresh["fetched_at"], now.isoformat())
         self.assertFalse(any(k.startswith("_") for k in old))
 
+    def test_window_follows_cleanup_retention(self):
+        from datetime import date
+        today = date(2026, 11, 29)
+        old = _article("关于幼儿园督导评估的通知", "https://a.gov.cn/old", "2025-11-28")
+        kept = _article("关于幼儿园督导评估的通知", "https://a.gov.cn/kept", "2025-11-29")
+        self.assertFalse(fetch_policy.within_window(old, today))   # 366 天前：周一会被放流，不收
+        self.assertTrue(fetch_policy.within_window(kept, today))   # 正好 365 天：保留
+        with mock.patch.object(fetch_policy, "RETENTION_DAYS", 3650):
+            # 保留期更长时，仍以固定起始日为准
+            self.assertEqual(fetch_policy.window_start("policy", today), fetch_policy.POLICY_SINCE)
+        undated = _article("关于幼儿园督导评估的通知", "https://a.gov.cn/x", None)
+        self.assertTrue(fetch_policy.within_window(undated, today))  # 无日期先收，详情页补日期后再判
+
     def test_dead_links_and_duplicate_titles_are_skipped(self):
         candidates = [
             _article("关于幼儿园保育教育质量评估的通知", "https://a.gov.cn/dead"),

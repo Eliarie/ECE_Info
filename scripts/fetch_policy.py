@@ -375,6 +375,9 @@ def extract_brookings_listing_abstract(card) -> str | None:
 # 政策回溯到学前教育法立法前后；实践类与期刊归档保持一致。
 POLICY_SINCE = "2024-01-01"
 PRACTICE_SINCE = "2025-01-01"
+# 与每周「旧文献放流」（cleanup_articles.yml → prune_unbookmarked_articles）用同一保留期：
+# 超过保留期的未收藏文献会被删除，抓取时就不再收，免得周一删、周二又抓回来。
+RETENTION_DAYS = int(os.environ.get("ARTICLE_RETENTION_DAYS", "365"))
 # 发布早于此天数的条目视为补录，不算作「本周新增」，避免把旧文件推进周报。
 BACKLOG_AFTER_DAYS = 14
 DETAIL_SLEEP_SECONDS = 0.4
@@ -708,10 +711,17 @@ def passes_topic_filter(article: dict) -> bool:
     return should_keep_target_content(article)
 
 
-def within_window(article: dict) -> bool:
-    since = POLICY_SINCE if article["module"] == "policy" else PRACTICE_SINCE
+def window_start(module: str, today=None) -> str:
+    """收录起点：固定起始日与保留期下限中较晚的那个。"""
+    today = today or datetime.now(timezone(timedelta(hours=8))).date()
+    fixed = POLICY_SINCE if module == "policy" else PRACTICE_SINCE
+    retention_floor = (today - timedelta(days=RETENTION_DAYS)).isoformat()
+    return max(fixed, retention_floor)
+
+
+def within_window(article: dict, today=None) -> bool:
     published = article.get("published_at")
-    return not published or published >= since
+    return not published or published[:10] >= window_start(article["module"], today)
 
 
 def fetch_detail(url: str, title: str) -> dict:
