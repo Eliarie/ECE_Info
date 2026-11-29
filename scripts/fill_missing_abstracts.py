@@ -150,7 +150,7 @@ def run(dry_run=False):
             abstract_original = fetch_abstract_from_openalex(doi)
 
         if not abstract_original:
-            print(f"  [{i+1}/{len(articles)}] [无摘要] {article['title_original'][:50]}…")
+            print(f"  [{i+1}/{len(articles)}] [本次未取得摘要] {article['title_original'][:50]}…")
             save_cursor(CURSOR_FILE, article["id"])
             time.sleep(0.3)
             continue
@@ -164,10 +164,11 @@ def run(dry_run=False):
         save_cursor(CURSOR_FILE, article["id"])
 
         found += 1
-        print(f"  [{i+1}/{len(articles)}] [OK] {article['title_original'][:50]}…")
+        status = "OK" if abstract_zh else "已补原文，译文待常规翻译任务重试"
+        print(f"  [{i+1}/{len(articles)}] [{status}] {article['title_original'][:50]}…")
         time.sleep(0.5)
 
-    print(f"\n完成：{found}/{len(articles)} 篇补填成功，其余原文无公开摘要")
+    print(f"\n完成：{found}/{len(articles)} 篇取得原文摘要；其余本次未取得（包括来源查询失败），后续轮询重查")
 
 
 if __name__ == "__main__":

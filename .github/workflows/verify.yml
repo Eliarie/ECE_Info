@@ -1,0 +1,41 @@
+name: 功能与付款回归
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ece-verify-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: 安装前端与隔离SQL测试依赖
+        run: |
+          npm ci --prefix web
+          npm install --prefix "$RUNNER_TEMP/ece-sql" --no-save --package-lock=false @electric-sql/pglite@0.6.1
+      - name: 前端、账号与交付权限回归
+        env:
+          PGLITE_PATH: ${{ runner.temp }}/ece-sql/node_modules/@electric-sql/pglite
+        run: npm test --prefix web
+      - name: 付款核验、重复通知与开通失败回归
+        env:
+          NODE_PATH: ${{ runner.temp }}/ece-sql/node_modules
+        run: node scripts/test_manual_payments.cjs
+      - name: 后台任务离线回归
+        run: |
+          python -m unittest discover -s scripts -p test_abstract_backfill.py
+          python -m unittest discover -s scripts -p test_digest_access.py
+          python -m unittest discover -s scripts -p test_update_tracked_topics.py

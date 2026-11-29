@@ -1,0 +1,20 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const vm = require('node:vm')
+const ts = require('typescript')
+const exported = {}
+vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname,'../src/lib/manualPayments.ts'),'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 } }).outputText, { exports: exported })
+test('CSV escapes quotations, multiline notes and spreadsheet formulas', () => {
+  const csv = exported.paymentCsv([{ id:'order1',account_email:'=malicious()',claimed_reference:'20261129000000123456789',note:'line 1\n"quoted"',amount_cents:599 }])
+  assert.ok(csv.startsWith('\uFEFF'))
+  assert.ok(csv.includes('"\'=malicious()"'))
+  assert.ok(csv.includes('"line 1\n""quoted"""'))
+  assert.ok(csv.includes('"\'20261129000000123456789"'))
+  assert.equal(exported.PAYMENT_CONTACT,'siyan5492@gmail.com')
+})
+test('duplicate ledger errors never encourage repeated payment or expose provider payloads', () => {
+  assert.match(exported.paymentError({ code:'23505',message:'PRIVATE_PROVIDER_DETAIL' }),/已核验/)
+  assert.ok(!exported.paymentError({ message:'PRIVATE_PROVIDER_DETAIL' }).includes('PRIVATE_PROVIDER_DETAIL'))
+})

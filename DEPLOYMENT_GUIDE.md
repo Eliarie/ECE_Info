@@ -1,5 +1,28 @@
 # 部署指南
 
+## 当前运行状态（2026-11-29）
+
+- 正式入口：https://ecepaper.siyan.me/ ，Vercel已恢复公开；GitHub Pages继续停用。
+- 会员阅读、3天Pro试用、邀请及主题追踪已启用；付款和论文人工交付保持关闭。
+- 付款申请、管理员核验、开通/续期与查询两项新迁移已应用。支付管理员由服务端邮箱允许名单与邮箱验证共同判定，独立于文件交付管理员；只读核验已确认管理员可查空台账，匿名状态不暴露管理员身份。当前待正式支付产品配置后再接入，不能直接把个人静态码当成网页远程收款通道。
+- 最新迁移已直接通过CLI SQL应用，未登记迁移历史；不要运行 `db push` 重放。详见 `HANDOFF.md` 与 `MEMBERSHIP.md`。
+- 注册邮件仍使用Supabase内置服务，尚无生产SMTP。先在项目Auth > Emails > SMTP Settings配置自有发信服务，再验证注册确认和密码恢复投递。不能把模拟注册或HTTP成功视为实际收信成功。
+- 每日补摘要按UUID游标分批轮询，每次50篇；Actions缓存仅保存上一条处理的文献ID。已处理/删除记录不会让后续记录被跳过；到末尾后循环重查无摘要记录。缓存丢失会从头开始，不影响文章本身。
+- `scripts/fill_missing_abstracts.py --dry-run` 只查询候选，不调用外部摘要/模型、不写数据库或游标。
+
+### 内容备份与隔离恢复
+
+已验证文章、来源、周报的只读快照和离线恢复。该快照不包括账号、Auth、RLS、函数、私有文件或整站灾难恢复。
+
+```sh
+python3 scripts/backup_content.py /absolute/private/backup/content-snapshot.json
+NODE_PATH=/path/to/node_modules node scripts/verify_content_backup.cjs /absolute/private/backup/content-snapshot.json
+```
+
+导出沿用本机Supabase CLI登录，不读取或打印凭据；文件仅写仓库外、权限0600且拒绝覆盖。恢复检查依赖已安装的 `@electric-sql/pglite`，只向隔离内存数据库导入列结构与内容，核对数量及全部字段，不连接正式库。备份包含会员周报全文，须保持私有且不上传公开Actions产物或Git。
+
+以下保留初次部署的配置参考；当前状态以上方和交接记录为准。
+
 ## 一、定时抓取周期
 
 ### 当前配置
