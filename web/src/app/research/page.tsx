@@ -31,7 +31,7 @@ const MAX_KEPT_PAPERS = 100
 type Phase = 'idle' | 'searching' | 'screening' | 'reviewing'
 type SortMode = 'relevance' | 'newest' | 'cited'
 
-const EXAMPLES = ['游戏中的同伴冲突', '近10年 人工智能与幼儿学习', '父母屏幕使用与幼儿语言发展', '幼儿园户外活动与身体发展']
+const EXAMPLES = ['游戏中的同伴冲突', '近10年 人工智能与幼儿学习', '父母屏幕使用与幼儿语言发展']
 
 const LINK_CLASS =
   'text-accent-700 underline decoration-accent-300/70 underline-offset-[3px] transition-colors hover:text-accent-900 hover:decoration-accent-500'
@@ -447,7 +447,7 @@ export default function ResearchPage() {
         <div className="research-workspace lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-8">
           {/* 大屏左栏：我的专题，随时切换 */}
           <aside className="research-library hidden lg:block">
-            <div className="sticky top-40 max-h-[calc(100vh-11rem)] overflow-y-auto pb-6 pr-1">
+            <div className="sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto pb-6 pr-1">
               {!isStaticSite && (
                 <button
                   type="button"
@@ -506,14 +506,10 @@ export default function ResearchPage() {
 
             {!current && (
               <section className="research-search" aria-labelledby="research-search-title">
-                <p className="research-eyebrow">从一个问题开始</p>
-                <h2 id="research-search-title" className="mb-3 text-xl font-semibold text-gray-900">想要研究的主题</h2>
-                <p className="text-sm leading-relaxed text-gray-600">
-                  检索已发表的研究，阅读中文摘要，再整理成一份研究综述。
-                </p>
+                <h2 id="research-search-title" className="text-xl font-semibold text-gray-900">想要研究的主题</h2>
                 {!isStaticSite && (
                   <form
-                    className="mt-4 flex gap-2"
+                    className="mt-3 flex gap-2"
                     onSubmit={(e) => {
                       e.preventDefault()
                       void runSearch(input)
@@ -523,15 +519,15 @@ export default function ResearchPage() {
                       value={input}
                       onChange={(e) => setInput(e.target.value)}
                       aria-label="想要研究的主题"
-                      placeholder="例如：游戏中的同伴冲突"
+                      placeholder="例如：近10年 游戏中的同伴冲突"
                       maxLength={80}
                       disabled={busy}
-                      className="h-11 min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-3 text-[15px] outline-none focus:border-accent-500 focus:ring-2 focus:ring-accent-100 disabled:bg-gray-100"
+                      className="h-12 min-w-0 flex-1 rounded-xl border border-gray-200 bg-white px-4 text-[15px] shadow-sm outline-none placeholder:text-gray-400 focus:border-gray-400 focus:ring-4 focus:ring-gray-100 disabled:bg-gray-100"
                     />
                     <button
                       type="submit"
                       disabled={busy || !normalizeTopic(input)}
-                      className="h-11 flex-shrink-0 rounded-lg bg-accent-600 px-4 text-sm font-medium text-white transition-colors hover:bg-accent-700 disabled:bg-gray-300"
+                      className="h-12 flex-shrink-0 rounded-xl bg-accent-800 px-5 text-sm font-medium text-white transition-colors hover:bg-accent-700 disabled:bg-gray-300"
                     >
                       {phase === 'searching' ? '检索中…' : '检索'}
                     </button>
@@ -551,9 +547,7 @@ export default function ResearchPage() {
                     ))}
                   </div>
                 )}
-                <p className="mt-3 text-xs leading-relaxed text-gray-400">
-                  可以写时间范围，如「近10年」「2015年以来」。主要检索英文文献（OpenAlex），中文期刊收录较少。
-                </p>
+                <p className="mt-3 text-xs leading-relaxed text-gray-500">主要检索英文文献，中文期刊收录较少。</p>
               </section>
             )}
             <TopicPlanPreview />

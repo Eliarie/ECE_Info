@@ -47,6 +47,12 @@ async function membership(request: Request, claim: boolean) {
     // Idempotent SQL uses registration time, so refreshes never extend a trial.
     const { error: initializationError } = await client.rpc('initialize_membership')
     if (initializationError) return reply({ error: '会员权益暂时无法连接，原有收藏和保存记录仍可使用。', reason: 'membership_unavailable' }, 503)
+    if (process.env.VIBE_PAY_ENABLED === 'true') {
+      // Provider outages never invent a new grant or erase an already verified
+      // entitlement. Its last verified expiry still governs access until a
+      // successful signed refresh confirms a changed decision.
+      try { await (await import('@/lib/vibePayAccess')).refreshVibeMembership(client, account.user.id) } catch { /* Explicit payment page provides retry/status. */ }
+    }
     if (inviteCode) {
       const { error: referralError } = await client.rpc('claim_membership_referral', { p_code: inviteCode })
       if (referralError) {

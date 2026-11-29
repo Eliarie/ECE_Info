@@ -292,19 +292,19 @@ function WeeklyPage() {
   const periodControls = digest && (
     <>
       <div className="digest-issue-controls">
-        <label htmlFor="digest-issue-select">{displayLanguage === 'zh' ? '阅读期数' : 'Issue'}</label>
+        {fullDigest ? <>
+          <label htmlFor="digest-issue-select" className="sr-only">{displayLanguage === 'zh' ? '阅读期数' : 'Issue'}</label>
           <select
             id="digest-issue-select"
             value={pendingWeek ?? digest.week_start}
             onChange={(e) => void selectDigestWeek(e.target.value)}
             aria-label={text.digestWeekSelect}
-            disabled={!fullDigest}
           >
-            {(fullDigest ? digestWeeks : latestDigest ? [latestDigest.week_start] : digestWeeks.slice(0, 1)).map((week) => (
+            {digestWeeks.map((week) => (
               <option key={week} value={week}>{weekLabel(week)}</option>
             ))}
           </select>
-        {!fullDigest && (preview.enabled ? <button type="button" className="digest-inline-link text-xs underline" onClick={() => preview.setPlan('weekly')}>{displayLanguage === 'zh' ? '预览往期阅读' : 'Preview archive access'}</button> : <Link href="/account/#account-plans" className="digest-inline-link text-xs underline">{displayLanguage === 'zh' ? '查看 Plus 方案' : 'Explore Plus'}</Link>)}
+        </> : preview.enabled && <button type="button" className="digest-inline-link text-xs underline" onClick={() => preview.setPlan('weekly')}>{displayLanguage === 'zh' ? '预览往期阅读' : 'Preview archive access'}</button>}
         {!viewingLatest && latestDigest && (
           <button
             type="button"

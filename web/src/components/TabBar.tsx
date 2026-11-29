@@ -15,33 +15,39 @@ interface Props {
   onRegionChange: (r: Region) => void
 }
 
+// One row, one visual language: content type on the left as text tabs, region
+// on the right as a small segmented switch. No extra divider or pill styles.
 export default function TabBar({ module, region, language, onModuleChange, onRegionChange }: Props) {
   return (
-    <div className="border-b border-gray-200">
-      <div className="mb-2 grid grid-cols-3 gap-0.5 sm:flex">
+    <div className="flex items-center justify-between gap-3">
+      <div className="flex gap-1" role="group" aria-label={language === 'zh' ? '内容类型' : 'Content type'}>
         {MODULES.map((m) => (
           <button
             key={m}
+            type="button"
+            aria-pressed={module === m}
             onClick={() => onModuleChange(m)}
-            className={`min-h-11 rounded-t px-2 py-1.5 text-xs font-medium leading-tight transition-colors sm:min-h-0 sm:px-3 lg:px-4 lg:py-2 lg:text-sm ${
+            className={`min-h-10 whitespace-nowrap rounded-lg px-2.5 text-sm transition-colors sm:px-3 ${
               module === m
-                ? 'text-accent-600 border-b-2 border-accent-600'
-                : 'text-gray-500 hover:text-gray-800'
+                ? 'bg-gray-100 font-semibold text-gray-900'
+                : 'text-gray-500 hover:text-gray-900'
             }`}
           >
             {getModuleLabel(m, language)}
           </button>
         ))}
       </div>
-      <div className="flex gap-3 pb-2 sm:gap-4">
+      <div className="flex flex-shrink-0 rounded-lg bg-gray-100 p-0.5" role="group" aria-label={language === 'zh' ? '地区' : 'Region'}>
         {REGIONS.map((r) => (
           <button
             key={r}
+            type="button"
+            aria-pressed={region === r}
             onClick={() => onRegionChange(r)}
-            className={`px-2.5 py-0.5 text-xs rounded-full border transition-colors ${
+            className={`min-h-9 rounded-md px-3 text-xs transition-colors ${
               region === r
-                ? 'bg-gray-900 text-white border-gray-900'
-                : 'text-gray-500 border-gray-300 hover:border-gray-500'
+                ? 'bg-white font-semibold text-gray-900 shadow-sm'
+                : 'text-gray-500 hover:text-gray-900'
             }`}
           >
             {getRegionLabel(r, language)}

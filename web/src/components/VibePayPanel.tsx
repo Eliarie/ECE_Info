@@ -1,0 +1,94 @@
+'use client'
+import Link from 'next/link'
+import { useEffect, useState } from 'react'
+import { browserClient } from '@/lib/browserClient'
+import { useAccount } from './AccountProvider'
+import { usePlanPreview } from './PlanPreviewProvider'
+import type { FulfilledVibeResult } from '@/lib/vibePayAccess'
+import styles from './MembershipPayments.module.css'
+
+type AuditRow = { id: string; account_email: string | null; account_id: string; product_id: string; decision: string; valid_from: string | null; valid_until: string | null; checked_at: string; fulfilled_at: string | null; trace_id: string | null }
+const time = (value: string | null) => value ? new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) : '—'
+const decisionLabel = (decision: string) => decision === 'ALLOW' ? 'Pro 已开通' : decision === 'DENY' ? '支付宝未确认' : '未开通'
+
+function VibeAudit() {
+  const { user } = useAccount()
+  const [open, setOpen] = useState(false), [isAdmin, setIsAdmin] = useState(false), [admin, setAdmin] = useState(false)
+  const [rows, setRows] = useState<AuditRow[]>([]), [total, setTotal] = useState(0), [offset, setOffset] = useState(0)
+  const [query, setQuery] = useState(''), [search, setSearch] = useState(''), [attempt, setAttempt] = useState(0), [loading, setLoading] = useState(false), [failed, setFailed] = useState(false)
+  useEffect(() => {
+    if (!user || !open || !browserClient) return
+    let cancelled = false
+    setLoading(true); setFailed(false)
+    void (async () => {
+      try {
+        const status = await browserClient!.rpc('get_membership_payment_status')
+        if (status.error) throw status.error
+        const allowedAdmin = status.data?.admin === true
+        const result = await browserClient!.rpc('list_vibe_pay_checks', { p_admin: admin && allowedAdmin, p_query: search, p_offset: offset })
+        if (result.error || !Array.isArray(result.data?.rows) || !Number.isInteger(result.data?.total)) throw new Error('Unable to read history')
+        if (!cancelled) { setIsAdmin(allowedAdmin); setRows(result.data.rows); setTotal(result.data.total) }
+      } catch { if (!cancelled) setFailed(true) } finally { if (!cancelled) setLoading(false) }
+    })()
+    return () => { cancelled = true }
+  }, [user, open, admin, search, offset, attempt])
+  return <details className={styles.record} onToggle={event => setOpen(event.currentTarget.open)}><summary>开通记录</summary><div className={styles.recordBody}>
+    <p className={styles.subtle}>付款金额与交易号以支付宝账单为准。</p>
+    {isAdmin && <div className={styles.actions}><button type="button" className={styles.button} onClick={() => { setAdmin(value => !value); setOffset(0); setRows([]) }}>{admin ? '只看我的权益记录' : '管理全部支付宝权益记录'}</button></div>}
+    {admin && <form className={styles.search} onSubmit={event => { event.preventDefault(); setSearch(query.trim()); setOffset(0); setAttempt(value => value + 1) }}><label>搜索账号、记录编号或商品 ID<input type="search" maxLength={120} value={query} onChange={event => setQuery(event.target.value)} /></label><button type="submit" className={styles.button}>查询权益记录</button></form>}
+    {loading ? <p role="status">正在读取…</p> : failed ? <p role="alert">暂时无法读取，请重试。</p> : !rows.length ? <p className={styles.subtle}>暂无记录。</p> : rows.map(row => <article key={row.id} className={styles.recordBody}>
+      <h4>{decisionLabel(row.decision)}</h4><p className={styles.code}>{admin ? `${row.account_email ?? row.account_id} · ` : ''}记录 {row.id}</p>
+      <dl className={styles.facts}><div><dt>有效期开始</dt><dd>{time(row.valid_from)}</dd></div><div><dt>有效期结束</dt><dd>{time(row.valid_until)}</dd></div><div><dt>支付宝核验时间</dt><dd>{time(row.checked_at)}</dd></div><div><dt>本站权益交付完成</dt><dd>{time(row.fulfilled_at)}</dd></div>{admin && <><div><dt>商品 ID</dt><dd>{row.product_id}</dd></div><div><dt>接口追踪号</dt><dd>{row.trace_id ?? '—'}</dd></div></>}</dl>
+    </article>)}
+    <div className={styles.pagination}><span>共 {total} 条</span><div className={styles.actions}><button type="button" className={styles.button} disabled={loading || offset === 0} onClick={() => setOffset(value => Math.max(0, value - 50))}>上一页权益记录</button><button type="button" className={styles.button} disabled={loading || offset + 50 >= total} onClick={() => setOffset(value => value + 50)}>下一页权益记录</button><button type="button" className={styles.button} disabled={loading} onClick={() => setAttempt(value => value + 1)}>刷新权益记录</button></div></div>
+  </div></details>
+}
+
+export default function VibePayPanel({ onChanged }: { onChanged: () => void }) {
+  const { user } = useAccount(), { enabled: preview } = usePlanPreview()
+  const [result, setResult] = useState<FulfilledVibeResult | null>(null), [error, setError] = useState(''), [closed, setClosed] = useState(false), [busy, setBusy] = useState(false)
+  const [refresh, setRefresh] = useState(0)
+  useEffect(() => {
+    if (preview || !user || !browserClient) return
+    let cancelled = false
+    setBusy(true); setError('')
+    void (async () => {
+      try {
+        const session = await browserClient!.auth.getSession()
+        if (session.error || session.data.session?.user.id !== user.id) throw new Error('登录已过期，请重新登录。')
+        const returned = new URL(window.location.href).searchParams.get('vibe_return') === '1'
+        const force = refresh > 0 || returned
+        const response = await fetch('/api/vibe-pay/', { method: force ? 'POST' : 'GET', headers: { Authorization: `Bearer ${session.data.session.access_token}` }, cache: 'no-store', signal: AbortSignal.timeout(35_000) })
+        const value = await response.json()
+        if (!response.ok && value?.reason === 'configuration_required') { if (!cancelled) { setClosed(true); setResult(null) } return }
+        if (!response.ok) throw new Error(typeof value.error === 'string' ? value.error : '暂时无法确认会员状态，请稍后刷新。')
+        if (!['ALLOW','PURCHASE_REQUIRED','DENY'].includes(value.decision) || !['confirmed','not_required'].includes(value.fulfillment)
+          || (value.decision === 'ALLOW' && (value.fulfillment !== 'confirmed' || typeof value.validUntil !== 'string' || !value.fulfilledAt))) throw new Error('开通结果尚待确认，请刷新重试。')
+        if (!cancelled) {
+          setClosed(false); setResult(value)
+          if (returned) { const url = new URL(window.location.href); url.searchParams.delete('vibe_return'); window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash) }
+          if (value.fulfillment === 'confirmed') onChanged()
+        }
+      } catch (issue) {
+        if (!cancelled) { setResult(null); setError(issue instanceof Error && !/fetch|timeout|abort/i.test(issue.message) ? issue.message : '查询暂未完成，请稍后刷新；请勿因此重复付款。') }
+      } finally { if (!cancelled) setBusy(false) }
+    })()
+    return () => { cancelled = true }
+    // onChanged updates the surrounding account summary; it must not create a loop.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, preview, refresh])
+  const active = result?.decision === 'ALLOW' && result.fulfillment === 'confirmed'
+  return <div className={styles.panel}><h3>开通 Pro · ¥9.99 / 月</h3><p className={styles.subtle}>支付宝付款，一次开通 1 个月，到期不自动扣费。</p>
+    {preview ? <p className={styles.notice}>本地预览不会发起真实支付。</p> : !user ? <Link href="/settings/#account" className={styles.button}>登录后开通</Link> : closed ? <p className={styles.subtle}>在线开通即将开放。</p> : <>
+      {busy && <p role="status" className={styles.subtle}>正在查询会员状态…</p>}
+      {error && <p role="alert" className={styles.notice}>{error}</p>}
+      {active && <div className={styles.notice}><strong>Pro 已开通</strong><p>有效期至 {time(result.validUntil)}（北京时间）</p></div>}
+      {result?.decision === 'PURCHASE_REQUIRED' && (result.purchaseUrl || result.purchaseQrCode
+        ? <div className={styles.actions}>{result.purchaseUrl && <a className={styles.primary} href={result.purchaseUrl}>手机支付宝付款</a>}{result.purchaseQrCode && <a className={styles.button} href={result.purchaseQrCode} target="_blank" rel="noopener noreferrer">电脑扫码付款</a>}</div>
+        : <p className={styles.subtle}>暂停新开通，已开通的会员不受影响。</p>)}
+      {result?.decision === 'DENY' && <p className={styles.notice}>支付宝暂未确认会员权益。若已付款，请稍后刷新，勿重复付款。</p>}
+      {!busy && <div className={styles.actions}><button className={styles.button} type="button" onClick={() => setRefresh(value => value + 1)}>{active ? '刷新状态' : '我已付款，刷新'}</button></div>}
+      <VibeAudit />
+    </>}
+  </div>
+}

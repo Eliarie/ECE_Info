@@ -34,6 +34,10 @@ jobs:
         env:
           NODE_PATH: ${{ runner.temp }}/ece-sql/node_modules
         run: node scripts/test_manual_payments.cjs
+      - name: 支付宝即刻收权益同步回归
+        env:
+          NODE_PATH: ${{ runner.temp }}/ece-sql/node_modules
+        run: node scripts/test_vibe_pay_sql.cjs
       - name: 后台任务离线回归
         run: |
           python -m unittest discover -s scripts -p test_abstract_backfill.py

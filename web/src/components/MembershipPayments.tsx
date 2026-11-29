@@ -152,6 +152,9 @@ export default function MembershipPayments({ onChanged }: { onChanged: () => voi
     const anchor = document.createElement('a'); anchor.href = url; anchor.download = `membership-payments-page-${offset / 50 + 1}.csv`; anchor.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
+  // While manual QR payment is closed, only admins and people with existing
+  // records need this panel; everyone else sees the Alipay membership alone.
+  if (!preview && !error && (!user || !status || (!status.enabled && !status.admin && (loading || total === 0)))) return null
   return <div className={styles.panel}>
     <header><h3>{language === 'en' ? 'Payment & membership records' : '扫码购买与开通记录'}</h3><p className={styles.subtle}>Plus ¥5.99 / 月 · Pro ¥9.99 / 月。核验后立即生效，从现有较晚截止日顺延 1 个自然月；到期后自动按剩余权益切换，不自动扣款。时间均为北京时间（UTC+8）。</p></header>
     {preview ? <p className={styles.notice}>本地预览不创建真实付款申请。正式站登录后可扫码购买并查询核验结果。</p> : <>
