@@ -33,5 +33,10 @@
 .contact { margin-top: calc(var(--pay-gap) * 1.5); padding-top: var(--pay-gap); border-top: 1px solid var(--site-line); overflow-wrap: anywhere; }
 .error { color: var(--site-highlight-hover); margin-top: var(--pay-gap); }
 .error button { margin-left: var(--pay-gap); }
-@media(max-width: 767px) { .purchase, .search, .checkout, .formGrid, .facts { grid-template-columns: minmax(0,1fr); } .toolbar { align-items: start; } }
+/* Plus and Pro sit side by side as two separate products. */
+.tiers { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--pay-gap); margin-top: var(--pay-gap); }
+.tier { display: flex; flex-direction: column; gap: .5rem; padding: var(--pay-padding); border: 1px solid var(--site-line); border-radius: var(--site-radius); }
+.tier[data-active] { border-color: var(--site-accent); }
+.tier .notice { margin-top: 0; }
+@media(max-width: 767px) { .tiers, .purchase, .search, .checkout, .formGrid, .facts { grid-template-columns: minmax(0,1fr); } .toolbar { align-items: start; } }
 @media(prefers-reduced-motion:reduce) { .panel button:active:enabled { transform: none; } }

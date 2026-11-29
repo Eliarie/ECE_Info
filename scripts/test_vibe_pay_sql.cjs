@@ -4,6 +4,7 @@ const { PGlite } = require('@electric-sql/pglite')
 const path = require('node:path'), fs = require('node:fs'), crypto = require('node:crypto'), assert = require('node:assert/strict')
 const { pgcrypto } = require(path.join(path.dirname(require.resolve('@electric-sql/pglite')), 'contrib/pgcrypto.cjs'))
 const db = new PGlite({ extensions: { pgcrypto } })
+const PLUS = 'DIRECT_5deb1754176f3999b21113e04ae0eedc', PRO = 'DIRECT_08595680b4623f9d982ce509c8ceadfb'
 const TOKEN = 'synthetic-vibe-server-token', JOB = 'synthetic-topic-worker-token'
 const tokenHash = crypto.createHash('sha256').update(TOKEN).digest('hex'), jobHash = crypto.createHash('sha256').update(JOB).digest('hex')
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12,'0')}`
@@ -15,8 +16,8 @@ const deny = (sql,args=[]) => assert.rejects(()=>q(sql,args))
 let tick=Date.now()-1000
 function observed() { tick=Math.max(tick+5,Date.now()); return new Date(tick).toISOString() }
 const from = new Date(Date.now()-86400000).toISOString(), until = new Date(Date.now()+29*86400000).toISOString()
-function input(decision='ALLOW',extra={}) { return { token:TOKEN,observed:observed(),request:crypto.randomUUID(),decision,from:decision==='ALLOW'?from:null,until:decision==='ALLOW'?until:null,trace:'fixture-trace',...extra } }
-const sync = data => scalar('select public.sync_my_vibe_pay_entitlement($1,$2,$3,$4,$5,$6,$7)',[data.token,data.observed,data.request,data.decision,data.from,data.until,data.trace])
+function input(decision='ALLOW',extra={}) { return { token:TOKEN,product:PRO,observed:observed(),request:crypto.randomUUID(),decision,from:decision==='ALLOW'?from:null,until:decision==='ALLOW'?until:null,trace:'fixture-trace',...extra } }
+const sync = data => scalar('select public.sync_my_vibe_pay_entitlement($1,$2,$3,$4,$5,$6,$7,$8)',[data.token,data.product,data.observed,data.request,data.decision,data.from,data.until,data.trace])
 const count = table => scalar(`select count(*)::integer from public.${table}`)
 let passed=0
 async function check(name,fn) { await owner(); await fn(); passed++; console.log('PASS '+name) }
@@ -40,14 +41,16 @@ async function check(name,fn) { await owner(); await fn(); passed++; console.log
     if(file.endsWith('20261123091000_add_topic_tracking.sql')) source=source.replace(/decode\('[a-f0-9]{64}','hex'\)/g,`decode('${jobHash}','hex')`)
     await db.exec(source)
   }
-  for(let n=1;n<=9;n++) await q('insert into auth.users(id,email,email_confirmed_at) values($1,$2,$3)',[id(n),`vibe${n}@example.com`,n===3?null:new Date().toISOString()])
+  for(let n=1;n<=11;n++) await q('insert into auth.users(id,email,email_confirmed_at) values($1,$2,$3)',[id(n),`vibe${n}@example.com`,n===3?null:new Date().toISOString()])
   await q("update public.commerce_settings set enabled=true,referral_enabled=true,trial_eligible_from=now()+interval '1 day'")
   await q("insert into public.membership_payment_admins values('vibe9@example.com')")
   await q("insert into public.weekly_digests(week_start,week_end,summary_zh,article_count) values('2026-11-23','2026-11-29','PAID_FIXTURE_TEXT',0),('2026-11-16','2026-11-22','OLDER_PAID_FIXTURE',0)")
   let first, delivery
   await check('public configuration is disabled by default and never reveals token hashes',async()=>{
-    await as(null,'anon');const status=await scalar('select public.get_vibe_pay_status()');assert.equal(status.enabled,false);assert.equal(status.plan,'topic');assert.equal(status.product_id,'DIRECT_08595680b4623f9d982ce509c8ceadfb');assert.deepEqual(Object.keys(status).sort(),['enabled','plan','product_id'])
-    await deny('select public.sync_my_vibe_pay_entitlement($1,now(),$2,\'ALLOW\',now(),now()+interval \'1 month\',null)',[TOKEN,crypto.randomUUID()])
+    await as(null,'anon');const status=await scalar('select public.get_vibe_pay_status()');assert.equal(status.enabled,false);assert.deepEqual(Object.keys(status).sort(),['enabled','products'])
+    assert.equal(status.products.map(row=>`${row.plan}:${row.product_id}`).join(','),`topic:${PRO},weekly:${PLUS}`)
+    await deny('select public.sync_my_vibe_pay_entitlement($1,$2,now(),$3,\'ALLOW\',now(),now()+interval \'1 month\',null)',[TOKEN,PRO,crypto.randomUUID()])
+    await owner();await deny("insert into public.vibe_pay_products values('DIRECT_other','weekly')");await deny(`update public.vibe_pay_products set plan='topic' where product_id='${PLUS}'`)
     await owner();await q("update public.vibe_pay_settings set enabled=true,sync_secret_hash=decode($1,'hex')",[tokenHash])
   })
   await check('anonymous, unverified and bad-token syncs cannot create memberships or checks',async()=>{
@@ -102,6 +105,27 @@ async function check(name,fn) { await owner(); await fn(); passed++; console.log
     await as(8);const yearUntil=new Date(Date.now()+364*86400000).toISOString();const result=await sync(input('ALLOW',{until:yearUntil}))
     assert.equal(Date.parse(result.expires_at),Date.parse(yearUntil));assert.equal((await scalar('select public.get_membership_summary()')).plan,'topic')
   })
+  await check('Plus grants full weekly issues but never Pro topic tracking',async()=>{
+    await as(10);const result=await sync(input('ALLOW',{product:PLUS}));assert.equal(result.saved,true);assert.ok(result.fulfilled_at)
+    const summary=await scalar('select public.get_membership_summary()');assert.equal(summary.plan,'weekly');assert.equal(Date.parse(summary.expires_at),Date.parse(until))
+    assert.equal(await scalar('select public.can_read_full_weekly_digests()'),true);assert.equal((await scalar("select public.get_readable_weekly_digest('2026-11-16')")).access,'full')
+    assert.equal((await scalar('select public.list_my_topic_tracking()')).entitled,false)
+    await owner();const member=(await q('select vibe_weekly_expires_at,vibe_topic_expires_at from public.account_memberships where user_id=$1',[id(10)])).rows[0];assert.equal(new Date(member.vibe_weekly_expires_at).toISOString(),until);assert.equal(member.vibe_topic_expires_at,null)
+  })
+  await check('Plus and Pro are recorded separately; a Plus denial never removes Pro',async()=>{
+    await as(11);const proUntil=new Date(Date.now()+60*86400000).toISOString()
+    await sync(input('ALLOW',{product:PLUS}));await sync(input('ALLOW',{until:proUntil}))
+    let summary=await scalar('select public.get_membership_summary()');assert.equal(summary.plan,'topic');assert.equal(Date.parse(summary.expires_at),Date.parse(proUntil))
+    await sync(input('PURCHASE_REQUIRED',{product:PLUS}));summary=await scalar('select public.get_membership_summary()');assert.equal(summary.plan,'topic');assert.equal(await scalar('select public.can_read_full_weekly_digests()'),true)
+    await sync(input('DENY'));assert.equal((await scalar('select public.get_membership_summary()')).plan,'free')
+    await owner();const rows=(await q('select product_id,decision from public.vibe_pay_entitlements where owner_id=$1 order by product_id',[id(11)])).rows;assert.equal(rows.map(row=>row.product_id+':'+row.decision).join(','),`${PRO}:DENY,${PLUS}:PURCHASE_REQUIRED`)
+    await as(11);const list=await scalar('select public.list_vibe_pay_checks()');assert.ok(list.rows.some(row=>row.plan==='weekly'));assert.ok(list.rows.some(row=>row.plan==='topic'))
+  })
+  await check('unknown products and request IDs reused across products are rejected',async()=>{
+    await as(2);await assert.rejects(()=>sync(input('ALLOW',{product:'DIRECT_unknown'})));await assert.rejects(()=>sync(input('ALLOW',{product:null})))
+    await as(11);const attempt=input('PURCHASE_REQUIRED',{product:PLUS});await sync(attempt);await assert.rejects(()=>sync({...attempt,product:PRO}))
+    await owner();assert.equal(await scalar('select count(*)::integer from public.account_memberships where user_id=$1',[id(2)]),0)
+  })
   await check('delivery/audit write failure rolls back source, request, entitlement and membership creation; retry succeeds once',async()=>{
     const attempt=input();await db.exec("create function public.fixture_vibe_failure() returns trigger language plpgsql as $$begin raise exception 'synthetic audit write failure'; end$$;create trigger fixture_fail_vibe before insert on public.vibe_pay_checks for each row execute function public.fixture_vibe_failure()")
     await as(5);await assert.rejects(()=>sync(attempt));await owner();assert.equal(await scalar('select count(*)::integer from public.account_memberships where user_id=$1',[id(5)]),0);assert.equal(await scalar('select count(*)::integer from public.vibe_pay_sync_requests where id=$1',[attempt.request]),0)
@@ -126,7 +150,7 @@ async function check(name,fn) { await owner(); await fn(); passed++; console.log
     await as(null,'anon');assert.equal((await scalar('select public.list_due_topic_tracking($1,20)',[JOB])).length,0);const saved=await scalar('select public.save_topic_tracking_result($1,$2,$3,$4,$5)',[JOB,target.id,target.version,target.expected_updated_at,[{key:'W3'}]]);assert.equal(saved.saved,false)
   })
   await check('frontends cannot read token metadata, overwrite sources, edit history or fabricate audit rows',async()=>{
-    for(const role of ['anon','authenticated']){await as(role==='anon'?null:1,role);for(const sql of ['select * from public.vibe_pay_settings','select * from public.vibe_pay_entitlements','select * from public.vibe_pay_sync_requests','select * from public.vibe_pay_checks','update public.account_memberships set vibe_topic_expires_at=now()+interval \'1 year\'','delete from public.vibe_pay_checks'])await deny(sql)}
+    for(const role of ['anon','authenticated']){await as(role==='anon'?null:1,role);for(const sql of ['select * from public.vibe_pay_settings','select * from public.vibe_pay_products','select * from public.vibe_pay_entitlements','select * from public.vibe_pay_sync_requests','select * from public.vibe_pay_checks','update public.account_memberships set vibe_topic_expires_at=now()+interval \'1 year\'','update public.account_memberships set vibe_weekly_expires_at=now()+interval \'1 year\'','delete from public.vibe_pay_checks'])await deny(sql)}
     await as(9);await deny('delete from public.vibe_pay_checks');await deny('select * from public.vibe_pay_settings')
   })
   await check('history is owner scoped; admin search is paginated and does not reveal email to ordinary users',async()=>{

@@ -67,45 +67,57 @@ test('month, quarter and year packs are offered in order; malformed tiers are re
   ]) assert.throws(() => vibe.durationOptions(charge), { message: 'invalid_provider_result' })
 })
 
-test('consult uses the signed-in account as buyer and a fixed return page', async () => {
-  const client = fakeClient({ decision: 'PURCHASE_REQUIRED', purchaseUrl: 'alipays://platformapi/startapp?appId=1', purchaseQrCode: 'https://mobilecodec.alipay.com/show.htm?code=X' })
-  const result = await vibe.queryVibeEntitlement(client, ACCOUNT)
-  const consult = client.calls.find(call => call.method === 'alipay.aipay.nowpaydirect.purchase.consult')
-  assert.deepEqual({ ...consult.params.bizContent }, { outProductId: vibe.VIBE_PRODUCT_ID, externalBuyerId: ACCOUNT, callbackUrl: vibe.VIBE_CALLBACK_URL })
+test('Plus and Pro query their own products with the signed-in account as buyer', async () => {
+  assert.equal(vibe.VIBE_PRODUCTS.plus.productId, 'DIRECT_5deb1754176f3999b21113e04ae0eedc')
+  assert.equal(vibe.VIBE_PRODUCTS.plus.plan, 'weekly')
+  assert.equal(vibe.VIBE_PRODUCTS.pro.productId, 'DIRECT_08595680b4623f9d982ce509c8ceadfb')
+  assert.equal(vibe.VIBE_PRODUCTS.pro.plan, 'topic')
+  for (const tier of ['plus', 'pro']) {
+    const client = fakeClient({ decision: 'PURCHASE_REQUIRED', purchaseUrl: 'alipays://platformapi/startapp?appId=1', purchaseQrCode: 'https://mobilecodec.alipay.com/show.htm?code=X' })
+    const result = await vibe.queryVibeEntitlement(client, tier, ACCOUNT)
+    const productId = vibe.VIBE_PRODUCTS[tier].productId
+    const consult = client.calls.find(call => call.method === 'alipay.aipay.nowpaydirect.purchase.consult')
+    const charge = client.calls.find(call => call.method === 'alipay.aipay.nowpaydirect.charge.query')
+    assert.equal(JSON.stringify(consult.params.bizContent), JSON.stringify({ outProductId: productId, externalBuyerId: ACCOUNT, callbackUrl: vibe.VIBE_CALLBACK_URL }))
+    assert.equal(charge.params.bizContent.outProductId, productId)
+    assert.equal(`${result.tier}:${result.plan}:${result.productId}`, `${tier}:${vibe.VIBE_PRODUCTS[tier].plan}:${productId}`)
+    assert.equal(result.decision, 'PURCHASE_REQUIRED')
+    assert.ok(result.purchaseUrl && result.purchaseQrCode)
+  }
   assert.ok(vibe.VIBE_CALLBACK_URL.length <= 128)
-  assert.equal(result.decision, 'PURCHASE_REQUIRED')
-  assert.ok(result.purchaseUrl && result.purchaseQrCode)
-  await assert.rejects(() => vibe.queryVibeEntitlement(client, 'not-a-uuid'), { message: 'invalid_provider_result' })
+  const client = fakeClient({ decision: 'DENY' })
+  await assert.rejects(() => vibe.queryVibeEntitlement(client, 'pro', 'not-a-uuid'), { message: 'invalid_provider_result' })
+  for (const tier of ['basic', 'constructor', '']) await assert.rejects(() => vibe.queryVibeEntitlement(client, tier, ACCOUNT), { message: 'invalid_provider_result' })
 })
 
 test('ALLOW returns the provider window and tolerates small clock skew only', async () => {
   const now = Date.parse('2026-11-29T12:00:00Z')
   const allow = from => fakeClient({ decision: 'ALLOW', validFrom: shanghai(from), validUntil: shanghai(now + 30 * 86400_000) })
-  const ok = await vibe.queryVibeEntitlement(allow(now + 10_000), ACCOUNT, now)
+  const ok = await vibe.queryVibeEntitlement(allow(now + 10_000), 'pro', ACCOUNT, now)
   assert.equal(ok.options.length, 1)
   assert.equal(ok.validUntil, new Date(now + 30 * 86400_000).toISOString())
   assert.equal(ok.purchaseUrl, null)
-  await assert.rejects(() => vibe.queryVibeEntitlement(allow(now + 5 * 60_000), ACCOUNT, now), { message: 'invalid_provider_result' })
+  await assert.rejects(() => vibe.queryVibeEntitlement(allow(now + 5 * 60_000), 'pro', ACCOUNT, now), { message: 'invalid_provider_result' })
   const expired = fakeClient({ decision: 'ALLOW', validFrom: shanghai(now - 40 * 86400_000), validUntil: shanghai(now - 1000) })
-  await assert.rejects(() => vibe.queryVibeEntitlement(expired, ACCOUNT, now), { message: 'invalid_provider_result' })
+  await assert.rejects(() => vibe.queryVibeEntitlement(expired, 'pro', ACCOUNT, now), { message: 'invalid_provider_result' })
 })
 
 test('existing rights survive a stopped-sale product; no purchase entry is invented', async () => {
   const now = Date.now()
   const stopped = fakeClient({ decision: 'ALLOW', capabilityStatus: 'DISABLED', validFrom: shanghai(now - 86400_000), validUntil: shanghai(now + 86400_000) }, { capabilityStatus: 'DISABLED' })
-  assert.equal((await vibe.queryVibeEntitlement(stopped, ACCOUNT, now)).decision, 'ALLOW')
+  assert.equal((await vibe.queryVibeEntitlement(stopped, 'pro', ACCOUNT, now)).decision, 'ALLOW')
   const closed = fakeClient({ decision: 'PURCHASE_REQUIRED', capabilityStatus: 'DISABLED' }, { capabilityStatus: 'DISABLED' })
-  const result = await vibe.queryVibeEntitlement(closed, ACCOUNT, now)
+  const result = await vibe.queryVibeEntitlement(closed, 'pro', ACCOUNT, now)
   assert.equal(result.purchaseUrl, null)
   assert.equal(result.purchaseQrCode, null)
 })
 
 test('gateway failures and unsigned/unknown results never become a decision', async () => {
   const failing = { exec: async () => ({ code: '20000', subCode: 'isp.unknow-error' }) }
-  await assert.rejects(() => vibe.queryVibeEntitlement(failing, ACCOUNT), { message: 'provider_unavailable' })
+  await assert.rejects(() => vibe.queryVibeEntitlement(failing, 'pro', ACCOUNT), { message: 'provider_unavailable' })
   const throwing = { exec: async () => { throw new Error('验签失败') } }
-  await assert.rejects(() => vibe.queryVibeEntitlement(throwing, ACCOUNT), { message: 'provider_unavailable' })
-  await assert.rejects(() => vibe.queryVibeEntitlement(fakeClient({ decision: 'MAYBE' }), ACCOUNT), { message: 'invalid_provider_result' })
+  await assert.rejects(() => vibe.queryVibeEntitlement(throwing, 'pro', ACCOUNT), { message: 'provider_unavailable' })
+  await assert.rejects(() => vibe.queryVibeEntitlement(fakeClient({ decision: 'MAYBE' }), 'pro', ACCOUNT), { message: 'invalid_provider_result' })
 })
 
 test('configuration requires the switch and all three server secrets', () => {

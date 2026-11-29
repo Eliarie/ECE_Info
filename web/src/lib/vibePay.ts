@@ -2,8 +2,14 @@
 import { createHmac, createPrivateKey, createPublicKey } from 'node:crypto'
 import { AlipaySdk } from 'alipay-sdk'
 
-export const VIBE_PRODUCT_ID = 'DIRECT_08595680b4623f9d982ce509c8ceadfb'
-export const VIBE_PLAN = 'topic' as const
+// Two separate 即刻收 duration-pack products. Plus unlocks the full weekly
+// digests; Pro adds topic tracking. Each is queried and recorded on its own.
+export const VIBE_PRODUCTS = {
+  plus: { productId: 'DIRECT_5deb1754176f3999b21113e04ae0eedc', plan: 'weekly', label: 'Plus' },
+  pro: { productId: 'DIRECT_08595680b4623f9d982ce509c8ceadfb', plan: 'topic', label: 'Pro' },
+} as const
+export type VibeTier = keyof typeof VIBE_PRODUCTS
+export const VIBE_TIERS: readonly VibeTier[] = ['plus', 'pro']
 export const VIBE_CALLBACK_URL = 'https://ecepaper.siyan.me/account/?vibe_return=1#account-plans'
 const PREFIX = 'alipay.aipay.nowpaydirect.'
 export const CLOCK_SKEW_MS = 30_000
@@ -81,7 +87,7 @@ export function durationOptions(charge: Record<string, unknown>): VibeOption[] {
   return options.sort((a, b) => VIBE_PERIODS.indexOf(a.durationPeriod) - VIBE_PERIODS.indexOf(b.durationPeriod))
 }
 export type VibeResult = {
-  productId: string; plan: 'topic'; capabilityStatus: string;
+  tier: VibeTier; productId: string; plan: 'weekly' | 'topic'; capabilityStatus: string;
   decision: 'ALLOW' | 'PURCHASE_REQUIRED' | 'DENY'; validFrom: string | null; validUntil: string | null;
   purchaseUrl: string | null; purchaseQrCode: string | null; options: VibeOption[]; traceId: string | null;
 }
@@ -92,16 +98,13 @@ async function call(client: VibeClient, method: string, bizContent: Record<strin
     return result
   } catch { throw new VibePayError('provider_unavailable') }
 }
-export async function queryVibeProduct(client: VibeClient) {
-  const charge = await call(client, 'charge.query', { outProductId: VIBE_PRODUCT_ID })
-  if (charge.capabilityStatus !== 'ENABLED') throw new VibePayError('invalid_provider_result')
-  return { productId: VIBE_PRODUCT_ID, capabilityStatus: 'ENABLED', options: durationOptions(charge) }
-}
-export async function queryVibeEntitlement(client: VibeClient, accountId: string, now = Date.now()): Promise<VibeResult> {
+export async function queryVibeEntitlement(client: VibeClient, tier: VibeTier, accountId: string, now = Date.now()): Promise<VibeResult> {
+  const product = tier === 'plus' || tier === 'pro' ? VIBE_PRODUCTS[tier] : null
+  if (!product) throw new VibePayError('invalid_provider_result')
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(accountId)) throw new VibePayError('invalid_provider_result')
   const [charge, consult] = await Promise.all([
-    call(client, 'charge.query', { outProductId: VIBE_PRODUCT_ID }),
-    call(client, 'purchase.consult', { outProductId: VIBE_PRODUCT_ID, externalBuyerId: accountId, callbackUrl: VIBE_CALLBACK_URL }),
+    call(client, 'charge.query', { outProductId: product.productId }),
+    call(client, 'purchase.consult', { outProductId: product.productId, externalBuyerId: accountId, callbackUrl: VIBE_CALLBACK_URL }),
   ])
   const statuses = ['NOT_CONFIGURED','CONFIGURING','PENDING','ACTION_REQUIRED','ENABLED','DISABLED','TERMINATED']
   if (typeof charge.capabilityStatus !== 'string' || !statuses.includes(charge.capabilityStatus)
@@ -123,7 +126,7 @@ export async function queryVibeEntitlement(client: VibeClient, accountId: string
     qr = approvedAlipayLink(consult.purchaseQrCode, true)
     if (!purchaseUrl && !qr) throw new VibePayError('invalid_provider_result')
   }
-  return { productId: VIBE_PRODUCT_ID, plan: VIBE_PLAN,
+  return { tier, productId: product.productId, plan: product.plan,
     capabilityStatus: charge.capabilityStatus, decision, validFrom, validUntil, purchaseUrl, purchaseQrCode: qr, options,
     traceId: typeof consult.traceId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(consult.traceId) ? consult.traceId : null }
 }

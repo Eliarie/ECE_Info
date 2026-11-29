@@ -28,7 +28,7 @@ console.log(`update public.vibe_pay_settings
 set sync_secret_hash = decode('${hash}', 'hex'), enabled = true
 where singleton;
 
-select enabled, product_id, plan, sync_secret_hash is not null as has_secret,
+select enabled, sync_secret_hash is not null as has_secret,
   (select enabled from public.commerce_settings where singleton) as commerce_enabled,
   public.get_vibe_pay_status() as public_status
 from public.vibe_pay_settings where singleton;`)
