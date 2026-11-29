@@ -25,5 +25,5 @@
 .admin textarea { min-height: 88px; resize: vertical; }
 .link { color: #404040; text-decoration: underline; text-underline-offset: 3px; font-size: 13px; }
 .tabs { display: flex; gap: 8px; margin-top: 16px; }
-.tabs button[aria-pressed='true'] { font-weight: 600; border-color: var(--site-highlight); box-shadow: inset 0 0 0 .5px var(--site-highlight); }
+.tabs button[aria-pressed='true'] { font-weight: 600; border-color: var(--site-highlight-line); background: var(--site-highlight-tint); }
 @media(max-width: 600px) { .fields { grid-template-columns: 1fr; } .notice, .form, .item { padding: 12px; } .actions { justify-content: flex-start; } }
