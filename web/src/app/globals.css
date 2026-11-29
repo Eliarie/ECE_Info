@@ -101,7 +101,8 @@ body { background: var(--site-background); color: var(--site-ink); }
 /* 免费预览：开头一段清晰，后面是模糊的「完整解读」示意，权益卡片浮在半透明遮罩上 */
 .digest-paper-points { margin-top: .75rem; display: grid; gap: .45rem; }
 .digest-paper-points p { font-size: .875rem; line-height: 1.75; color: #3a3a3a; }
-.digest-point-label { display: inline-flex; align-items: center; margin-right: .5rem; padding: .05rem .4rem; border-radius: .3rem; font-size: .7rem; font-weight: 600; color: var(--site-muted); background: var(--site-tint); transform: translateY(-.05rem); }
+.digest-point-label { display: inline-flex; align-items: center; margin-right: .5rem; padding: .05rem .4rem; border-radius: .3rem; font-size: .7rem; font-weight: 600; color: #c2410c; background: #fff1e6; transform: translateY(-.05rem); }
+.digest-point-label.digest-result-label { color: #c2410c; background: #fff1e6; }
 .digest-paper-empty { margin-top: .6rem; font-size: .8rem; color: var(--site-muted); }
 .digest-veil { position: relative; margin-top: 0.25rem; min-height: 13rem; }
 .digest-veil-ghost { max-height: 15rem; overflow: hidden; opacity: 0.6; user-select: none; pointer-events: none; -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 60%, transparent 100%); mask-image: linear-gradient(to bottom, #000 0%, #000 60%, transparent 100%); }
