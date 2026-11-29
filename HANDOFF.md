@@ -13,6 +13,9 @@
 - 续费方案（同日追加）：即刻收不能自动续费，改为①支持月卡/季卡/年卡（代码按支付宝返回的档位展示，价格以后台为准；数据库单次权益上限放宽到370天）②站内到期提醒：顶栏在到期前3天显示「将于X到期，不会自动扣费 · 续费」，试用显示「试用将于X结束 · 开通」，付费会员到期后14天内显示「已到期 · 续费」，可关闭，同一到期日不再弹。邮件提醒待SMTP配好后再加。50项前端测试、19项SQL测试、构建通过。
 - 季卡/年卡需用户在管理小程序同一商品下新增档位（MONTH/QUARTER/YEAR），价格自定。
 
+- **迁移暂停（同日）**：已在 Supabase SQL Editor 填入迁移但未点运行；用户提醒要区分 Plus/Pro。核对私有记录：DIRECT_0859… 是 **Pro ¥9.99** 商品，Plus 尚无即刻收商品，当前迁移只支持 Pro 单商品。决定先把迁移改成 Plus/Pro 两个商品分开记录再执行，避免生产上迁移叠迁移。API核验 get_vibe_pay_status 返回404，生产库未改。SQL Editor 里留有一个未运行的 "Untitled query"（旧版迁移），不要运行。
+- 建议定价：Pro 月¥9.99/季¥26.9/年¥99；Plus 月¥5.99/季¥15.9/年¥59（季约九折，年约付10个月）。
+
 ### 仍需用户做（按顺序）
 1. Supabase SQL Editor 执行 `supabase/migrations/20261129130000_add_vibe_pay_entitlements.sql`（之前迁移未登记历史，禁止 db push）。
 2. Vercel 环境变量：`ALIPAY_APP_ID`、`ALIPAY_PRIVATE_KEY`（应用私钥）、`ALIPAY_PUBLIC_KEY`（支付宝公钥）、`VIBE_PAY_ENABLED=true`。密钥只填到 Vercel，不发聊天、不入 Git。
