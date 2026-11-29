@@ -13,6 +13,7 @@ import { useSitePreferences } from '@/components/SitePreferences'
 import { UI_TEXT } from '@/lib/i18n'
 import { useBookmarks } from '@/lib/useBookmarks'
 import { isFresh, loadCached, peekCached } from '@/lib/queryCache'
+import { condenseAbstract } from '@/lib/condenseAbstract'
 import { prefetchDefaultSection } from '@/lib/sectionList'
 import type { Article, DigestHighlight, DisplayLanguage, WeeklyDigest } from '@/lib/types'
 
@@ -479,8 +480,14 @@ function WeeklyPage() {
                         {visibleHighlights.map((h) => {
                           const title = articleTitle(h.article)
                           const date = articleDate(h.article)
-                          const result = displayLanguage === 'zh' ? h.result_zh : (h.result_en || h.result_zh)
-                          const core = displayLanguage === 'zh' ? h.core_zh : (h.core_en || h.core_zh)
+                          const aiResult = displayLanguage === 'zh' ? h.result_zh : (h.result_en || h.result_zh)
+                          const aiCore = displayLanguage === 'zh' ? h.core_zh : (h.core_en || h.core_zh)
+                          // 免费账号拿不到 AI 解读：从公开摘要里精炼「研究了什么 / 发现了什么」两句
+                          const condensed = aiCore || aiResult ? null : condenseAbstract(
+                            displayLanguage === 'zh' ? h.article?.abstract_zh || h.article?.abstract_original : h.article?.abstract_original || h.article?.abstract_zh,
+                          )
+                          const core = aiCore || condensed?.core || ''
+                          const result = aiResult || condensed?.result || ''
                           const saved = bookmarks.has(h.article_id)
                           return (
                             <article
@@ -535,24 +542,10 @@ function WeeklyPage() {
                                 {h.article?.source_name}
                                 {date ? ` · ${date}` : ''}
                               </p>
-                              {!fullDigest ? <p className="mt-3 text-sm leading-relaxed text-gray-600">{(displayLanguage === 'zh' ? h.article?.abstract_zh || h.article?.abstract_original : h.article?.abstract_original || h.article?.abstract_zh)?.slice(0, 220) || (displayLanguage === 'zh' ? '暂无摘要，可通过标题查看原文。' : 'No abstract available. Open the title for the original source.')}</p> : <div className="mt-3 space-y-2">
-                                {result && (
-                                  <p className="text-sm leading-relaxed text-gray-700">
-                                    <span className="digest-result-label mr-1.5 inline-flex items-center rounded px-1.5 py-0.5 text-xs font-medium">
-                                      {text.digestResult}
-                                    </span>
-                                    {result}
-                                  </p>
-                                )}
-                                {core && (
-                                  <p className="text-sm leading-relaxed text-gray-700">
-                                    <span className="mr-1.5 inline-flex items-center rounded bg-gray-100 px-1.5 py-0.5 text-xs font-medium text-gray-600">
-                                      {text.digestCore}
-                                    </span>
-                                    {core}
-                                  </p>
-                                )}
-                              </div>}
+                              {core || result ? <div className="digest-paper-points">
+                                {core && <p><span className="digest-point-label">{text.digestCore}</span>{core}</p>}
+                                {result && <p><span className="digest-point-label digest-result-label">{text.digestResult}</span>{result}</p>}
+                              </div> : <p className="digest-paper-empty">{displayLanguage === 'zh' ? '暂无摘要 · 点标题看原文' : 'No abstract · open the title for the source'}</p>}
                             </article>
                           )
                         })}
