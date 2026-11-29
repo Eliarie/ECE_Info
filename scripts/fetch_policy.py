@@ -1,8 +1,18 @@
 """
-政策抓取脚本
-覆盖：教育部、国务院、7个城市教育局、国际机构
+政策与实践网站抓取
+覆盖：中国政府网政策文件库（国务院及部门文件）、教育部、31个省级教育主管部门、
+补充城市教育局、国际机构（Brookings、Harvard Center on the Developing Child、OMEP）。
+
+流程：列表/检索接口取候选 → 关键词与时间窗筛选 → 跳过库里已有（同链接或同标题）
+→ 打开详情页补发布日期、文号和正文摘要，死链不入库 → 写库 → 输出每个来源的健康报告。
+
+  python scripts/fetch_policy.py                    # 日常抓取
+  python scripts/fetch_policy.py --dry-run --report /tmp/policy.json   # 只看结果不写库
+  python scripts/fetch_policy.py --enrich-existing  # 给库里缺日期/摘要的旧条目补齐
 """
 
+import argparse
+import html
 import os
 import sys
 import re
@@ -10,9 +20,18 @@ import time
 import json
 import requests
 from bs4 import BeautifulSoup
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from supabase import create_client
+from urllib.parse import urljoin, urlparse
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from page_extract import (  # noqa: E402
+    clean_text,
+    extract_detail,
+    looks_like_byline,
+    normalize_date,
+    parse_english_date,
+)
 
 # 修复 Windows 控制台编码问题
 if sys.platform == 'win32':
@@ -42,9 +61,16 @@ def load_dotenv_fallback() -> None:
 
 load_dotenv_fallback()
 
-SUPABASE_URL = os.environ["SUPABASE_URL"]
-SUPABASE_KEY = os.environ["SUPABASE_KEY"]
-supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
+supabase = None
+
+
+def get_supabase():
+    """延迟连接数据库，便于离线测试导入本模块。"""
+    global supabase
+    if supabase is None:
+        from supabase import create_client
+        supabase = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_KEY"])
+    return supabase
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
@@ -291,41 +317,15 @@ FILTER_KEYWORDS = load_filter_keywords()
 REGION_PATTERNS = build_region_patterns(FILTER_KEYWORDS)
 
 
-def normalize_date(raw: str | None) -> str | None:
-    """将常见日期格式归一为 YYYY-MM-DD。"""
-    if not raw:
-        return None
-    text = raw.strip()
-    m = re.search(r"(20\d{2})[./年-](\d{1,2})[./月-](\d{1,2})", text)
-    if not m:
-        return None
-    y, mo, d = m.groups()
-    return f"{int(y):04d}-{int(mo):02d}-{int(d):02d}"
-
-
-def extract_date_from_text(raw: str | None) -> str | None:
-    if not raw:
-        return None
-    return normalize_date(raw)
-
-def ensure_articles_table() -> bool:
-    """检查 Supabase 是否存在 public.articles，避免运行时直接崩溃。"""
-    try:
-        supabase.table("articles").select("id").limit(1).execute()
-        return True
-    except Exception as e:
-        msg = str(e)
-        if "PGRST205" in msg or "public.articles" in msg:
-            print("[ERR] Supabase 中不存在 public.articles 表。")
-            print("[ERR] 请在 Supabase SQL Editor 执行 scripts/init_db.sql 后重试。")
-            return False
-        raise
-
-
 STRATEGIC_EDUCATION_POLICY_TITLES = [
     "教育强国建设规划纲要",
     "教育强国建设三年行动计划",
 ]
+
+# 战略例外只收文件本身，不收「召开…座谈会/调度会」这类会议新闻
+MEETING_NEWS_RE = re.compile(r"召开|座谈会|调度会|推进会|工作会议|会议|培训班|调研")
+# 标题含「婴幼儿」「幼儿园」但属于食品药品监管的文件，与学前教育无关
+POLICY_EXCLUDE_RE = re.compile(r"配方食品|配方乳粉|乳粉|食品原料|食品安全国家标准|特殊医学用途|医疗器械|药品")
 
 
 def should_keep_target_content(article: dict) -> bool:
@@ -344,163 +344,16 @@ def should_keep_target_content(article: dict) -> bool:
         article.get("abstract_zh") or "",
     ])
     if module == "policy":
-        if region == "domestic" and any(title in text for title in STRATEGIC_EDUCATION_POLICY_TITLES):
-            return bool(patterns["policy_document"].search(text))
+        title_text = " ".join([article.get("title_original") or "", article.get("title_zh") or ""])
+        if POLICY_EXCLUDE_RE.search(title_text):
+            return False
+        if region == "domestic" and any(t in title_text for t in STRATEGIC_EDUCATION_POLICY_TITLES):
+            # 只看标题：正文/摘要里引用纲要的普通文件不能借此入库
+            return not MEETING_NEWS_RE.search(title_text) and bool(patterns["policy_document"].search(title_text))
         return bool(patterns["early"].search(text) and patterns["policy_document"].search(text))
     if patterns["early"].search(text):
         return True
     return bool(patterns["ai"].search(text) and patterns["education"].search(text))
-
-
-def save_articles(articles: list[dict]) -> dict:
-    if not articles:
-        return {"raw": 0, "kept": 0, "filtered": 0}
-    filtered = []
-    filtered_out = 0
-    global_patterns = REGION_PATTERNS["global"]
-    for a in articles:
-        module = a.get("module")
-        # 统一策略：政策 + 实践探索（国内/国际）都执行同一规则
-        if module in {"policy", "research_practice"}:
-            if should_keep_target_content(a):
-                filtered.append(a)
-            else:
-                filtered_out += 1
-            continue
-
-        # 其他模块默认按学前关键词过滤，避免噪声入库
-        text = " ".join([
-            a.get("title_original") or "",
-            a.get("title_zh") or "",
-            a.get("abstract_original") or "",
-            a.get("abstract_zh") or "",
-        ])
-        if global_patterns["early"].search(text):
-            filtered.append(a)
-        else:
-            filtered_out += 1
-
-    if not filtered:
-        print("  [OK] 保存 0 条（已过滤无关内容）")
-        return {"raw": len(articles), "kept": 0, "filtered": filtered_out}
-
-    supabase.table("articles").upsert(filtered, on_conflict="source_url", ignore_duplicates=True).execute()
-    print(f"  [OK] 保存 {len(filtered)} 条（原始 {len(articles)} 条，过滤 {filtered_out} 条）")
-    return {"raw": len(articles), "kept": len(filtered), "filtered": filtered_out}
-
-
-def scrape_moe():
-    """教育部 - 规范性文件列表"""
-    articles = []
-    urls = [
-        "https://www.moe.gov.cn/jyb_xxgk/s5743/s5744/",   # 规范性文件
-        "https://www.moe.gov.cn/jyb_xwfb/gzdt_gzdt/s5987/", # 工作动态
-    ]
-    for url in urls:
-        try:
-            resp = safe_get(url, headers=HEADERS, timeout=10)
-            resp.encoding = "utf-8"
-            soup = BeautifulSoup(resp.text, "html.parser")
-            for li in soup.select(".news-list li, ul.newsList li"):
-                a = li.find("a")
-                if not a:
-                    continue
-                title = a.get_text(strip=True)
-                href = a.get("href", "")
-                if href.startswith("/"):
-                    href = "https://www.moe.gov.cn" + href
-                span = li.find("span")
-                pub_date = normalize_date(span.get_text(strip=True) if span else None)
-                articles.append({
-                    "title_original": title, "title_zh": title,
-                    "source_name": "教育部", "source_url": href,
-                    "module": "policy", "region": "domestic",
-                    "published_at": pub_date, "is_translated": True,
-                })
-        except Exception as e:
-            print(f"  [ERR] 教育部: {e}")
-    return articles
-
-
-def scrape_city(name: str, list_url: str, base_url: str):
-    """通用城市教育局爬虫"""
-    articles = []
-    try:
-        resp = safe_get(list_url, headers=HEADERS, timeout=10)
-        resp.encoding = "utf-8"
-        soup = BeautifulSoup(resp.text, "html.parser")
-        for a in soup.select("a[href]"):
-            title = a.get_text(strip=True)
-            if len(title) < 5:
-                continue
-            href = a.get("href", "")
-            if href.startswith("/"):
-                href = base_url + href
-            elif not href.startswith("http"):
-                continue
-            line_text = a.parent.get_text(" ", strip=True) if a.parent else title
-            pub_date = extract_date_from_text(line_text)
-            articles.append({
-                "title_original": title, "title_zh": title,
-                "source_name": name, "source_url": href,
-                "module": "policy", "region": "domestic",
-                "published_at": pub_date, "is_translated": True,
-            })
-    except Exception as e:
-        print(f"  [ERR] {name}: {e}")
-    return articles[:200]  # 先保留较大的候选池，再由 save_articles 严格过滤
-
-
-def scrape_shanghai():
-    """上海教育局 - 有JSON API"""
-    articles = []
-    try:
-        resp = safe_get(
-            "https://edu.sh.gov.cn/cms-api/api/tool/homepage",
-            headers=HEADERS, timeout=10
-        )
-        data = resp.json()
-        for item in data.get("data", {}).get("newsList", []):
-            title = item.get("title", "")
-            url = "https://edu.sh.gov.cn" + item.get("url", "")
-            pub_date = normalize_date(item.get("publishDate"))
-            articles.append({
-                "title_original": title, "title_zh": title,
-                "source_name": "上海市教育局", "source_url": url,
-                "module": "policy", "region": "domestic",
-                "published_at": pub_date, "is_translated": True,
-            })
-    except Exception as e:
-        print(f"  [ERR] 上海教育局: {e}")
-    return articles
-
-
-def scrape_omep():
-    """OMEP - WordPress REST API"""
-    articles = []
-    try:
-        resp = safe_get(
-            "https://omep.org/wp-json/wp/v2/posts?per_page=10&orderby=date",
-            headers=HEADERS, timeout=10
-        )
-        payload = resp.json()
-        posts = payload if isinstance(payload, list) else []
-        for post in posts:
-            if not isinstance(post, dict):
-                continue
-            title = post.get("title", {}).get("rendered", "")
-            url = post.get("link", "")
-            pub_date = normalize_date(post.get("date"))
-            excerpt = BeautifulSoup(post.get("excerpt", {}).get("rendered", ""), "html.parser").get_text()
-            articles.append({
-                "title_original": title, "abstract_original": excerpt or None,
-                "source_name": "OMEP", "source_url": url,
-                "module": "policy", "region": "international",
-                "published_at": pub_date, "is_translated": False,
-            })
-    except Exception as e:
-        print(f"  [ERR] OMEP: {e}")
-    return articles
 
 
 def extract_brookings_listing_abstract(card) -> str | None:
@@ -512,132 +365,594 @@ def extract_brookings_listing_abstract(card) -> str | None:
     return text or None
 
 
-def scrape_brookings():
-    """Brookings ECE"""
+
+
+# ---------------------------------------------------------------------------
+# 抓取参数
+# ---------------------------------------------------------------------------
+
+# 政策回溯到学前教育法立法前后；实践类与期刊归档保持一致。
+POLICY_SINCE = "2024-01-01"
+PRACTICE_SINCE = "2025-01-01"
+# 发布早于此天数的条目视为补录，不算作「本周新增」，避免把旧文件推进周报。
+BACKLOG_AFTER_DAYS = 14
+DETAIL_SLEEP_SECONDS = 0.4
+
+GOV_LIBRARY_API = "https://sousuo.www.gov.cn/search-gov/data"
+GOV_LIBRARY_KEYWORDS = ["学前教育", "幼儿园", "托育", "婴幼儿", "学前儿童"]
+GOV_LIBRARY_CATEGORIES = {"gongwen": "国务院文件", "bumenfile": "国务院部门文件"}
+
+MOE_LIST_PAGES = [
+    "http://www.moe.gov.cn/jyb_xxgk/s5743/s5744/",     # 公告
+    "http://www.moe.gov.cn/jyb_xxgk/s5743/s5745/",     # 公示
+    "http://www.moe.gov.cn/jyb_xwfb/gzdt_gzdt/s5987/",  # 新闻通稿
+]
+
+CITY_EDUCATION_SOURCES = [
+    ("深圳市教育局", "https://www.szedu.net/xxgk/zxxxgk/"),
+    ("杭州市教育局", "https://edu.hangzhou.gov.cn/col/col1229284/index.html"),
+    ("广州市教育局", "https://www.gzedu.gov.cn/xxgk/zxxxgk/"),
+    ("成都市教育局", "https://edu.chengdu.gov.cn/cdjyxxgk/c131823/list.shtml"),
+    ("苏州市教育局", "https://jyj.suzhou.gov.cn/szsjyj/xxgk/list.shtml"),
+]
+
+# 链接所在域名 → 真正的发布单位。省厅首页常转载教育部、政府网文件，
+# 按链接域名归属，避免把教育部文件记成某省教育厅发布。
+HOST_SOURCE_NAMES = {
+    "www.moe.gov.cn": "教育部",
+    "moe.gov.cn": "教育部",
+    "www.gov.cn": "中国政府网",
+}
+for _region, _name, _url, _base in PROVINCIAL_EDUCATION_SOURCES:
+    HOST_SOURCE_NAMES[urlparse(_base).netloc] = _name
+
+# Harvard Center on the Developing Child 的资源类型：只要文献类，
+# 播客、视频、网课、信息图、演示文稿不算文献。
+HARVARD_LITERATURE_TYPES = {
+    "articles", "briefs", "inbriefs", "policy-insights", "report", "working-paper",
+}
+
+BROOKINGS_SKIP_PATH_PREFIXES = ("/events/", "/people/", "/podcast-episode/", "/videos/")
+
+
+# ---------------------------------------------------------------------------
+# 通用工具
+# ---------------------------------------------------------------------------
+
+def decoded_soup(resp) -> BeautifulSoup:
+    """按页面自己的 charset 解码；国内站点不少是 GBK 且响应头不写 charset。"""
+    return BeautifulSoup(resp.content, "html.parser")
+
+
+def norm_title_key(title: str | None) -> str:
+    return re.sub(r"[\s《》“”\"'（）()、，,：:·—\-<>/]|&[a-z]+;", "", html.unescape(title or "")).lower()
+
+
+def strip_tags(text: str | None) -> str:
+    return clean_text(BeautifulSoup(html.unescape(text or ""), "html.parser").get_text(" ", strip=True))
+
+
+def source_for_url(url: str, listing_source: str) -> str:
+    host = urlparse(url).netloc.lower()
+    return HOST_SOURCE_NAMES.get(host, listing_source)
+
+
+def is_followable_domestic_link(url: str, listing_url: str) -> bool:
+    """只跟进本站或其他政务站（.gov.cn）的文章链接。"""
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"}:
+        return False
+    host = parsed.netloc.lower()
+    if host == urlparse(listing_url).netloc.lower() or host.endswith(".gov.cn") or host == "gov.cn":
+        path = parsed.path.lower()
+        return not (path in {"", "/"} or path.endswith(("/", "/index.html", "/index.shtml", ".pdf", ".doc", ".docx")))
+    return False
+
+
+def make_article(**fields) -> dict:
+    article = {
+        "title_original": clean_text(fields.pop("title")),
+        "source_name": fields.pop("source_name"),
+        "source_url": fields.pop("source_url"),
+        "module": fields.pop("module"),
+        "region": fields.pop("region"),
+        "published_at": fields.pop("published_at", None),
+        "abstract_original": fields.pop("abstract", None) or None,
+        "authors": fields.pop("authors", None) or [],
+    }
+    if article["region"] == "domestic":
+        article["title_zh"] = article["title_original"]
+        article["abstract_zh"] = article["abstract_original"]
+        article["is_translated"] = True
+    else:
+        article["is_translated"] = False
+    # 仅内部使用的标记，写库前去掉
+    article["_doc_number"] = fields.pop("doc_number", None)
+    article["_trusted_scope"] = fields.pop("trusted_scope", False)
+    article["_filter_after_detail"] = fields.pop("filter_after_detail", False)
+    return article
+
+
+def with_doc_number(abstract: str | None, doc_number: str | None) -> str | None:
+    if not doc_number:
+        return abstract
+    if abstract and doc_number in abstract[:40]:
+        return abstract
+    return f"文号：{doc_number}。" + (abstract or "")
+
+
+# ---------------------------------------------------------------------------
+# 各来源候选
+# ---------------------------------------------------------------------------
+
+def scrape_gov_policy_library() -> list[dict]:
+    """中国政府网政策文件库：国务院文件 + 国务院部门文件，带文号、发文机关、发布日期。"""
+    articles: list[dict] = []
+    for keyword in GOV_LIBRARY_KEYWORDS:
+        params = {
+            "t": "zhengcelibrary", "q": keyword, "timetype": "timeqb", "sort": "pubtime",
+            "sortType": 1, "searchfield": "title", "p": 1, "n": 50, "type": "gwyzcwjk",
+        }
+        resp = safe_get(GOV_LIBRARY_API, params=params, headers=HEADERS, timeout=15)
+        resp.raise_for_status()
+        cat_map = (resp.json().get("searchVO") or {}).get("catMap") or {}
+        for cat, cat_label in GOV_LIBRARY_CATEGORIES.items():
+            for item in (cat_map.get(cat) or {}).get("listVO") or []:
+                url = item.get("url") or ""
+                if not url.startswith("http"):
+                    continue
+                orgs = [o for o in re.split(r"\s+", (item.get("puborg") or "").strip()) if o]
+                pub_ms = item.get("pubtime")
+                published = (
+                    datetime.fromtimestamp(pub_ms / 1000, tz=timezone(timedelta(hours=8))).date().isoformat()
+                    if isinstance(pub_ms, (int, float)) and pub_ms > 0
+                    else normalize_date(item.get("pubtimeStr"))
+                )
+                articles.append(make_article(
+                    title=strip_tags(item.get("title")),
+                    source_name="中国政府网",
+                    source_url=url,
+                    module="policy", region="domestic",
+                    published_at=published,
+                    authors=orgs or [cat_label],
+                    doc_number=(item.get("pcode") or "").strip() or None,
+                ))
+    return articles
+
+
+def scrape_moe() -> list[dict]:
+    """教育部公告、公示、新闻通稿列表（列表在 ul#list，链接为相对路径）。"""
     articles = []
-    try:
-        resp = safe_get(
-            "https://www.brookings.edu/topic/early-childhood-education/",
-            headers=HEADERS, timeout=10
-        )
-        soup = BeautifulSoup(resp.text, "html.parser")
-        for card in soup.select("article, .article-item, .search-result-item"):
-            a = card.find("a", href=True)
+    for list_url in MOE_LIST_PAGES:
+        resp = safe_get(list_url, headers=HEADERS, timeout=15)
+        resp.raise_for_status()
+        soup = decoded_soup(resp)
+        for li in soup.select("ul#list li"):
+            a = li.find("a", href=True)
             if not a:
                 continue
-            title = a.get_text(strip=True)
-            if len(title) < 10:
-                continue
-            url = a["href"]
-            if not url.startswith("http"):
-                url = "https://www.brookings.edu" + url
-            abstract = extract_brookings_listing_abstract(card)
-            articles.append({
-                "title_original": title, "abstract_original": abstract,
-                "source_name": "Brookings Institution", "source_url": url,
-                "module": "research_practice", "region": "international",
-                "published_at": None, "is_translated": False,
-            })
-    except Exception as e:
-        print(f"  [ERR] Brookings: {e}")
-    return articles[:15]
+            url = urljoin(list_url, a["href"])
+            span = li.find("span")
+            articles.append(make_article(
+                title=a.get("title") or a.get_text(strip=True),
+                source_name=source_for_url(url, "教育部"),
+                source_url=url,
+                module="policy", region="domestic",
+                published_at=normalize_date(span.get_text(strip=True) if span else None),
+            ))
+    return articles
 
 
-def scrape_harvard():
-    """Harvard Center on the Developing Child"""
+def scrape_link_listing(name: str, list_url: str) -> list[dict]:
+    """省级/城市教育主管部门首页或栏目页：收集文章链接，再由关键词规则筛选。"""
     articles = []
-    try:
-        resp = safe_get(
-            "https://developingchild.harvard.edu/resources/",
-            headers=HEADERS, timeout=10
+    resp = safe_get(list_url, headers=HEADERS, timeout=10)
+    resp.raise_for_status()
+    soup = decoded_soup(resp)
+    seen = set()
+    for a in soup.select("a[href]"):
+        title = clean_text(a.get("title") or a.get_text(" ", strip=True))
+        if len(title) < 8:
+            continue
+        url = urljoin(resp.url, a["href"].strip())
+        if url in seen or not is_followable_domestic_link(url, resp.url):
+            continue
+        seen.add(url)
+        line_text = a.parent.get_text(" ", strip=True) if a.parent else title
+        articles.append(make_article(
+            title=title,
+            source_name=source_for_url(url, name),
+            source_url=url,
+            module="policy", region="domestic",
+            published_at=normalize_date(line_text),
+        ))
+    return articles[:300]
+
+
+def scrape_city(name: str, list_url: str, base_url: str | None = None):
+    """兼容旧调用。"""
+    return scrape_link_listing(name, list_url)
+
+
+def scrape_brookings() -> list[dict]:
+    """Brookings：全站最新文章接口（带日期）按标题筛 + 学前专题页精选卡片（打开详情后再筛）。"""
+    articles = []
+    resp = safe_get(
+        "https://www.brookings.edu/wp-json/wp/v2/article",
+        params={"per_page": 100, "_fields": "date_gmt,link,title"},
+        headers=HEADERS, timeout=20,
+    )
+    resp.raise_for_status()
+    for post in resp.json():
+        url = post.get("link") or ""
+        if urlparse(url).path.startswith(BROOKINGS_SKIP_PATH_PREFIXES):
+            continue
+        articles.append(make_article(
+            title=strip_tags((post.get("title") or {}).get("rendered")),
+            source_name="Brookings Institution", source_url=url,
+            module="research_practice", region="international",
+            published_at=normalize_date(post.get("date_gmt")),
+        ))
+
+    topic = safe_get("https://www.brookings.edu/topics/early-childhood-education/", headers=HEADERS, timeout=20)
+    topic.raise_for_status()
+    for card in decoded_soup(topic).select("article.article"):
+        link = card.select_one("a.overlay-link[href], a[href]")
+        title_el = card.select_one(".article-title") or link
+        if not link or not title_el:
+            continue
+        url = urljoin("https://www.brookings.edu", link["href"])
+        if urlparse(url).path.startswith(BROOKINGS_SKIP_PATH_PREFIXES):
+            continue
+        date_el = card.select_one(".date, time")
+        articles.append(make_article(
+            title=title_el.get_text(" ", strip=True),
+            source_name="Brookings Institution", source_url=url,
+            module="research_practice", region="international",
+            published_at=parse_english_date(date_el.get_text(strip=True)) if date_el else None,
+            abstract=extract_brookings_listing_abstract(card),
+            filter_after_detail=True,
+        ))
+    return articles
+
+
+def scrape_harvard() -> list[dict]:
+    """Harvard Center on the Developing Child：资源库接口，只取文献类资源。整站即学前主题。"""
+    base = "https://developingchild.harvard.edu/wp-json/wp/v2"
+    types = safe_get(f"{base}/resource_type", params={"per_page": 100, "_fields": "id,slug"}, headers=HEADERS, timeout=20)
+    types.raise_for_status()
+    type_ids = [str(t["id"]) for t in types.json() if t.get("slug") in HARVARD_LITERATURE_TYPES]
+    resp = safe_get(
+        f"{base}/resource",
+        params={"per_page": 50, "resource_type": ",".join(type_ids),
+                "_fields": "date_gmt,link,title,excerpt"},
+        headers=HEADERS, timeout=20,
+    )
+    resp.raise_for_status()
+    return [
+        make_article(
+            title=strip_tags((post.get("title") or {}).get("rendered")),
+            source_name="Harvard Center on the Developing Child",
+            source_url=post.get("link"),
+            module="research_practice", region="international",
+            published_at=normalize_date(post.get("date_gmt")),
+            abstract=strip_tags((post.get("excerpt") or {}).get("rendered")) or None,
+            trusted_scope=True,
         )
-        soup = BeautifulSoup(resp.text, "html.parser")
-        for card in soup.select(".resource-card, article, .post"):
-            a = card.find("a", href=True)
-            if not a:
-                continue
-            title = a.get_text(strip=True)
-            if len(title) < 10:
-                continue
-            url = a["href"]
-            if not url.startswith("http"):
-                url = "https://developingchild.harvard.edu" + url
-            articles.append({
-                "title_original": title,
-                "source_name": "Harvard Center on the Developing Child",
-                "source_url": url,
-                "module": "research_practice", "region": "international",
-                "published_at": None, "is_translated": False,
-            })
+        for post in resp.json() if post.get("link")
+    ]
+
+
+def scrape_omep() -> list[dict]:
+    """世界学前教育组织 OMEP（omepworld.org）。旧地址 omep.org 已是无关机构。"""
+    resp = safe_get(
+        "https://omepworld.org/wp-json/wp/v2/posts",
+        params={"per_page": 20, "_fields": "date_gmt,link,title,excerpt"},
+        headers=HEADERS, timeout=20,
+    )
+    resp.raise_for_status()
+    return [
+        make_article(
+            title=strip_tags((post.get("title") or {}).get("rendered")),
+            source_name="OMEP", source_url=post.get("link"),
+            module="research_practice", region="international",
+            published_at=normalize_date(post.get("date_gmt")),
+            abstract=strip_tags((post.get("excerpt") or {}).get("rendered")) or None,
+            trusted_scope=True,
+        )
+        for post in resp.json() if isinstance(post, dict) and post.get("link")
+    ]
+
+
+# ---------------------------------------------------------------------------
+# 筛选、补全、写库
+# ---------------------------------------------------------------------------
+
+class ExistingIndex:
+    """库里已有的链接与标题，用来跳过重复和跨站转载。"""
+
+    def __init__(self, urls: set[str] | None = None, titles: set[str] | None = None):
+        self.urls = urls or set()
+        self.titles = titles or set()
+
+    @classmethod
+    def load(cls) -> "ExistingIndex":
+        urls, titles = set(), set()
+        offset = 0
+        while True:
+            rows = (
+                get_supabase().table("articles").select("source_url,title_original")
+                .in_("module", ["policy", "research_practice"])
+                .range(offset, offset + 999).execute().data or []
+            )
+            for row in rows:
+                urls.add(row["source_url"])
+                titles.add(norm_title_key(row.get("title_original")))
+            if len(rows) < 1000:
+                break
+            offset += 1000
+        return cls(urls, titles)
+
+    def has(self, article: dict) -> bool:
+        return article["source_url"] in self.urls or norm_title_key(article["title_original"]) in self.titles
+
+    def add(self, article: dict) -> None:
+        self.urls.add(article["source_url"])
+        self.titles.add(norm_title_key(article["title_original"]))
+
+
+def passes_topic_filter(article: dict) -> bool:
+    if article.get("_trusted_scope"):
+        return True
+    return should_keep_target_content(article)
+
+
+def within_window(article: dict) -> bool:
+    since = POLICY_SINCE if article["module"] == "policy" else PRACTICE_SINCE
+    published = article.get("published_at")
+    return not published or published >= since
+
+
+def fetch_detail(url: str, title: str) -> dict:
+    """返回 extract_detail 结果，外加 status（HTTP 状态码）与 final_url。"""
+    resp = safe_get(url, headers=HEADERS, timeout=15)
+    info = {"status": resp.status_code, "final_url": resp.url}
+    if resp.status_code >= 400:
+        return info
+    info.update(extract_detail(resp.content, resp.url, title))
+    return info
+
+
+def enrich_article(article: dict, detail: dict) -> dict:
+    if not article.get("published_at") and detail.get("published_at"):
+        article["published_at"] = detail["published_at"]
+    doc_number = article.get("_doc_number") or detail.get("doc_number")
+    abstract = article.get("abstract_original")
+    if not abstract or looks_like_byline(abstract):
+        abstract = detail.get("abstract")
+    if article["region"] == "domestic":
+        abstract = with_doc_number(abstract, doc_number)
+        article["abstract_zh"] = abstract
+    article["abstract_original"] = abstract or None
+    return article
+
+
+def to_row(article: dict, now: datetime) -> dict:
+    row = {k: v for k, v in article.items() if not k.startswith("_")}
+    published = row.get("published_at")
+    if published:
+        try:
+            age = now.date() - datetime.fromisoformat(published[:10]).date()
+        except ValueError:
+            age = timedelta(0)
+        if age > timedelta(days=BACKLOG_AFTER_DAYS):
+            # 补录的旧文件：入库时间记为发布当天，避免挤进本周周报
+            row["fetched_at"] = f"{published[:10]}T12:00:00+08:00"
+    return row
+
+
+def process_source(name: str, candidates: list[dict], existing: ExistingIndex, dry_run: bool) -> dict:
+    report = {"source": name, "candidates": len(candidates), "relevant": 0, "new": 0,
+              "saved": 0, "dead_links": [], "items": [], "error": None}
+    seen_urls = set()
+    queue = []
+    for article in candidates:
+        url = article.get("source_url")
+        if not url or url in seen_urls or not article.get("title_original"):
+            continue
+        seen_urls.add(url)
+        if not within_window(article):
+            continue
+        if not article.get("_filter_after_detail") and not passes_topic_filter(article):
+            continue
+        report["relevant"] += 1
+        if existing.has(article):
+            continue
+        queue.append(article)
+
+    now = datetime.now(timezone(timedelta(hours=8)))
+    rows = []
+    for article in queue:
+        try:
+            detail = fetch_detail(article["source_url"], article["title_original"])
+        except Exception as e:
+            detail = {"status": None, "error": type(e).__name__}
+        time.sleep(DETAIL_SLEEP_SECONDS)
+        status = detail.get("status")
+        if status and status >= 400:
+            report["dead_links"].append(article["source_url"])
+            continue
+        enrich_article(article, detail)
+        if article.get("_filter_after_detail") and not passes_topic_filter(article):
+            report["relevant"] -= 1
+            continue
+        if not within_window(article):
+            continue
+        if existing.has(article):
+            continue  # 同一批里先到的来源已收录同名文件
+        existing.add(article)
+        rows.append(to_row(article, now))
+        report["items"].append({
+            "title": article["title_original"], "source_name": article["source_name"],
+            "published_at": article.get("published_at"), "url": article["source_url"],
+            "abstract": (article.get("abstract_original") or "")[:160] or None,
+            "authors": article.get("authors"),
+        })
+    report["new"] = len(rows)
+    if rows and not dry_run:
+        get_supabase().table("articles").upsert(rows, on_conflict="source_url", ignore_duplicates=True).execute()
+        report["saved"] = len(rows)
+    return report
+
+
+def collect_sources():
+    """(来源名, 取候选的函数)；按权威程度排序，先到者在同名去重时胜出。"""
+    sources = [
+        ("中国政府网政策文件库", scrape_gov_policy_library),
+        ("教育部", scrape_moe),
+    ]
+    for _region, name, url, _base in PROVINCIAL_EDUCATION_SOURCES:
+        sources.append((name, lambda name=name, url=url: scrape_link_listing(name, url)))
+    for name, url in CITY_EDUCATION_SOURCES:
+        sources.append((name, lambda name=name, url=url: scrape_link_listing(name, url)))
+    sources += [
+        ("Brookings Institution", scrape_brookings),
+        ("Harvard Center on the Developing Child", scrape_harvard),
+        ("OMEP", scrape_omep),
+    ]
+    return sources
+
+
+def print_report(reports: list[dict], dry_run: bool) -> None:
+    in_actions = os.environ.get("GITHUB_ACTIONS") == "true"
+    print("\n=== 来源健康报告 ===")
+    print(f"{'来源':<28}{'候选':>6}{'相关':>6}{'新增':>6}{'死链':>6}  状态")
+    for r in reports:
+        if r["error"]:
+            status = f"失败：{r['error']}"
+        elif r["candidates"] == 0:
+            status = "0 条候选，页面可能改版"
+        else:
+            status = "正常"
+        print(f"{r['source']:<28}{r['candidates']:>6}{r['relevant']:>6}{r['new']:>6}{len(r['dead_links']):>6}  {status}")
+        if in_actions and (r["error"] or r["candidates"] == 0):
+            print(f"::warning title=网站来源异常::{r['source']}：{status}")
+    total_new = sum(r["new"] for r in reports)
+    reachable = sum(1 for r in reports if not r["error"] and r["candidates"])
+    print(f"\n可用来源 {reachable}/{len(reports)}；新增 {total_new} 条" + ("（演练，未写库）" if dry_run else ""))
+    for r in reports:
+        for item in r["items"]:
+            print(f"  + [{r['source']}] {item['published_at'] or '无日期'} {item['title'][:60]}")
+            print(f"      摘要：{(item['abstract'] or '（无）')[:90]}")
+
+
+def enrich_existing(dry_run: bool) -> None:
+    """给库里网站来源（无 DOI）的旧条目补日期和摘要，替换误存的作者名摘要。只补不删。"""
+    rows, offset = [], 0
+    while True:
+        batch = (
+            get_supabase().table("articles")
+            .select("id,title_original,abstract_original,abstract_zh,source_url,region,published_at,doi")
+            .in_("module", ["policy", "research_practice"]).is_("doi", "null")
+            .range(offset, offset + 999).execute().data or []
+        )
+        rows += batch
+        if len(batch) < 1000:
+            break
+        offset += 1000
+    todo = [r for r in rows if not r.get("published_at") or not r.get("abstract_original")
+            or looks_like_byline(r.get("abstract_original"))]
+    print(f"网站来源 {len(rows)} 条，需补全 {len(todo)} 条")
+    updated, dead = 0, []
+    for row in todo:
+        try:
+            detail = fetch_detail(row["source_url"], row["title_original"])
+        except Exception as e:
+            print(f"  [ERR] {row['title_original'][:40]}：{type(e).__name__}")
+            continue
+        time.sleep(DETAIL_SLEEP_SECONDS)
+        if (detail.get("status") or 0) >= 400:
+            dead.append(row["source_url"])
+            continue
+        patch = {}
+        if not row.get("published_at") and detail.get("published_at"):
+            patch["published_at"] = detail["published_at"]
+        old = row.get("abstract_original")
+        new_abstract = detail.get("abstract")
+        if row["region"] == "domestic":
+            new_abstract = with_doc_number(new_abstract, detail.get("doc_number"))
+        if new_abstract and (not old or looks_like_byline(old)):
+            patch["abstract_original"] = new_abstract
+            # 国内条目原文即中文；国际条目清空旧译文，由翻译任务重译
+            patch["abstract_zh"] = new_abstract if row["region"] == "domestic" else None
+        if not patch:
+            continue
+        print(f"  {'[演练] ' if dry_run else ''}补全 {row['title_original'][:50]}：{', '.join(patch)}")
+        if not dry_run:
+            get_supabase().table("articles").update(patch).eq("id", row["id"]).execute()
+        updated += 1
+    print(f"补全 {updated} 条；死链 {len(dead)} 条（未删除，需人工确认）")
+    for url in dead:
+        print(f"  死链：{url}")
+
+
+def ensure_articles_table() -> bool:
+    """检查 Supabase 是否存在 public.articles，避免运行时直接崩溃。"""
+    try:
+        get_supabase().table("articles").select("id").limit(1).execute()
+        return True
     except Exception as e:
-        print(f"  [ERR] Harvard: {e}")
-    return articles[:15]
+        msg = str(e)
+        if "PGRST205" in msg or "public.articles" in msg:
+            print("[ERR] Supabase 中不存在 public.articles 表。")
+            print("[ERR] 请在 Supabase SQL Editor 执行 scripts/init_db.sql 后重试。")
+            return False
+        raise
 
 
-def run():
-    if not ensure_articles_table():
-        return
+def run(dry_run: bool = False, report_path: str | None = None, only: str | None = None) -> list[dict]:
+    has_db = bool(os.environ.get("SUPABASE_URL") and os.environ.get("SUPABASE_KEY"))
+    if has_db and not ensure_articles_table():
+        return []
+    if not has_db and not dry_run:
+        print("[ERR] 缺少 SUPABASE_URL / SUPABASE_KEY")
+        return []
+    existing = ExistingIndex.load() if has_db else ExistingIndex()
 
-    stats = {"raw": 0, "kept": 0, "filtered": 0}
-
-    def collect(result: dict):
-        stats["raw"] += result["raw"]
-        stats["kept"] += result["kept"]
-        stats["filtered"] += result["filtered"]
-
-    print("=== 抓取 国内政策 ===")
-
-    print("  教育部...")
-    collect(save_articles(scrape_moe()))
-    time.sleep(1)
-
-    print("  上海市教育局...")
-    collect(save_articles(scrape_shanghai()))
-    time.sleep(1)
-
-    print("=== 抓取 省级教育主管部门 ===")
-    for region_name, source_name, url, base in PROVINCIAL_EDUCATION_SOURCES:
-        if region_name == "上海":
-            continue  # 上海已使用上方结构化 API
-        print(f"  {source_name}...")
-        collect(save_articles(scrape_city(source_name, url, base)))
+    reports = []
+    for name, fetch in collect_sources():
+        if only and only not in name:
+            continue
+        print(f"  {name}...")
+        try:
+            candidates = fetch()
+        except Exception as e:
+            reason = f"{type(e).__name__}: {str(e)[:120]}"
+            print(f"  [ERR] {name}: {reason}")
+            reports.append({"source": name, "candidates": 0, "relevant": 0, "new": 0, "saved": 0,
+                            "dead_links": [], "items": [], "error": reason})
+            continue
+        report = process_source(name, candidates, existing, dry_run)
+        print(f"  [OK] 候选 {report['candidates']}，相关 {report['relevant']}，新增 {report['new']}"
+              + (f"，死链 {len(report['dead_links'])}" if report["dead_links"] else ""))
+        reports.append(report)
         time.sleep(0.5)
 
-    print("=== 抓取 补充城市教育局 ===")
-    city_sources = [
-        ("深圳市教育局", "https://www.szedu.net/xxgk/zxxxgk/", "https://www.szedu.net"),
-        ("杭州市教育局", "https://edu.hangzhou.gov.cn/col/col1229284/index.html", "https://edu.hangzhou.gov.cn"),
-        ("广州市教育局", "https://www.gzedu.gov.cn/xxgk/zxxxgk/", "https://www.gzedu.gov.cn"),
-        ("成都市教育局", "https://edu.chengdu.gov.cn/cdjyxxgk/c131823/list.shtml", "https://edu.chengdu.gov.cn"),
-        ("苏州市教育局", "https://jyj.suzhou.gov.cn/szsjyj/xxgk/list.shtml", "https://jyj.suzhou.gov.cn"),
-    ]
-    for name, url, base in city_sources:
-        print(f"  {name}...")
-        collect(save_articles(scrape_city(name, url, base)))
-        time.sleep(1)
-
-    print("=== 抓取 国际机构 ===")
-
-    print("  OMEP...")
-    collect(save_articles(scrape_omep()))
-    time.sleep(1)
-
-    print("  Brookings...")
-    collect(save_articles(scrape_brookings()))
-    time.sleep(1)
-
-    print("  Harvard Center...")
-    collect(save_articles(scrape_harvard()))
-
-    print("\n=== 过滤统计汇总 ===")
-    print(f"  原始抓取: {stats['raw']} 条")
-    print(f"  过滤剔除: {stats['filtered']} 条")
-    print(f"  最终入库: {stats['kept']} 条")
-    keep_rate = (stats["kept"] / stats["raw"] * 100) if stats["raw"] > 0 else 0
-    print(f"  保留率: {keep_rate:.1f}%")
-
-    print("\n政策抓取完成")
+    print_report(reports, dry_run)
+    if report_path:
+        Path(report_path).write_text(json.dumps(reports, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"\n报告已写入 {report_path}")
+    return reports
 
 
 if __name__ == "__main__":
-    run()
+    parser = argparse.ArgumentParser(description="政策与实践网站抓取")
+    parser.add_argument("--dry-run", action="store_true", help="只抓取和打印，不写库")
+    parser.add_argument("--report", help="把各来源结果写成 JSON")
+    parser.add_argument("--only", help="只跑名称包含该文字的来源")
+    parser.add_argument("--enrich-existing", action="store_true", help="补全库里缺日期/摘要的旧条目")
+    args = parser.parse_args()
+    if args.enrich_existing:
+        enrich_existing(dry_run=args.dry_run)
+    else:
+        run(dry_run=args.dry_run, report_path=args.report, only=args.only)
