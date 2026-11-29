@@ -43,6 +43,8 @@
   --control-border-hover: #8c8c8c;
   /* Accent is reserved for the one main action and the current selection;
      everything else stays neutral so the accent keeps its meaning. */
+  --selection-tint: #f2dfe5;
+  --selection-line: #d7aebb;
   --control-primary: var(--site-highlight);
   --control-primary-hover: var(--site-highlight-hover);
   --control-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23595959' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
@@ -64,7 +66,7 @@ body { background: var(--site-background); color: var(--site-ink); }
 .site-navigation { grid-area: nav; display: flex; gap: 0.25rem; min-width: 0; }
 .site-navigation > a { display: inline-flex; justify-content: center; align-items: center; gap: 0.35rem; min-height: 2.5rem; padding: 0.4rem 0.8rem; border-radius: 0.5rem; white-space: nowrap; color: var(--site-muted); font-size: 0.875rem; }
 .site-navigation > a:hover { color: var(--site-ink); }
-.site-navigation > a[aria-current] { color: var(--site-ink); background: var(--site-highlight-tint); font-weight: 650; }
+.site-navigation > a[aria-current] { color: var(--site-ink); background: var(--selection-tint); font-weight: 650; }
 .renewal-reminder { display: flex; align-items: center; justify-content: center; gap: 0.75rem; padding: 0.4rem 1rem; border-top: 1px solid var(--site-highlight-line); background: var(--site-highlight-tint); color: var(--site-ink); font-size: 0.8rem; }
 .renewal-reminder a { font-weight: 650; color: var(--site-highlight); text-decoration: underline; text-underline-offset: 0.2em; }
 .renewal-reminder a:hover { color: var(--site-highlight-hover); }
@@ -355,7 +357,7 @@ ol.membership-rules { list-style: decimal; }
 .favorites-filter-row > span { width: 4.5rem; font-size: .75rem; color: var(--site-muted); }
 .favorites-filter-row button { display: inline-flex; align-items: center; gap: .35rem; min-height: 2rem; padding: .25rem .75rem; border-radius: 999px; font-size: .8rem; color: var(--site-muted); border: 1px solid var(--depth-edge); background: var(--site-surface); }
 .favorites-filter-row button:hover { color: var(--site-ink); }
-.favorites-filter-row button[aria-pressed='true'] { color: var(--site-ink); font-weight: 600; border-color: var(--site-highlight-line); background: var(--site-highlight-tint); }
+.favorites-filter-row button[aria-pressed='true'] { color: var(--site-ink); font-weight: 600; border-color: var(--selection-line); background: var(--selection-tint); }
 .favorites-filter-row small { font-size: .7rem; color: var(--site-muted); font-weight: 400; }
 .favorites-batch-bar { position: sticky; top: 4.5rem; z-index: 5; margin-top: var(--depth-space-md); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; padding: .65rem 1rem; border: 1px solid var(--depth-edge); border-radius: var(--site-radius); background: var(--site-surface); box-shadow: var(--depth-shadow-soft); font-size: .85rem; }
 .favorites-batch-bar label { display: inline-flex; align-items: center; gap: .5rem; }
@@ -450,6 +452,6 @@ html .digest-reading-gate :is(button, a) { min-height: 2.5rem; font-size: 0.8rem
 
 /* Current selection (nav, tab, topic, page, sort, filter): soft accent tint,
    text stays ink. One rule so every selection reads the same. */
-.choice-active, .option-selected { color: var(--site-ink); background: var(--site-highlight-tint); font-weight: 600; box-shadow: inset 0 0 0 1px var(--site-highlight-line); }
+.choice-active, .option-selected { color: var(--site-ink); background: var(--selection-tint); font-weight: 600; box-shadow: inset 0 0 0 1px var(--selection-line); }
 .option-selected { box-shadow: none; }
 .choice-count { color: var(--site-muted); }
