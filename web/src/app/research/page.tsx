@@ -733,7 +733,7 @@ export default function ResearchPage() {
                           key={mode}
                           type="button"
                           onClick={() => setSortMode(mode)}
-                          className={`rounded-md px-2.5 py-1 ${sortMode === mode ? 'bg-gray-900 text-white' : 'text-gray-500 hover:text-gray-900'}`}
+                          className={`rounded-md px-2.5 py-1 ${sortMode === mode ? 'choice-active' : 'text-gray-500 hover:text-gray-900'}`}
                         >
                           {label}
                         </button>

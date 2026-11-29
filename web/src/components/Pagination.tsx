@@ -48,7 +48,7 @@ export default function Pagination({ page, total, pageSize, language, onChange }
             aria-current={page === p ? 'page' : undefined}
             className={`w-8 h-8 text-sm rounded-lg transition-colors ${
               page === p
-                ? 'bg-gray-900 text-white'
+                ? 'choice-active'
                 : 'text-gray-600 hover:bg-gray-100'
             }`}
           >
