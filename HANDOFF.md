@@ -15,6 +15,7 @@
 
 - **迁移暂停（同日）**：已在 Supabase SQL Editor 填入迁移但未点运行；用户提醒要区分 Plus/Pro。核对私有记录：DIRECT_0859… 是 **Pro ¥9.99** 商品，Plus 尚无即刻收商品，当前迁移只支持 Pro 单商品。决定先把迁移改成 Plus/Pro 两个商品分开记录再执行，避免生产上迁移叠迁移。API核验 get_vibe_pay_status 返回404，生产库未改。SQL Editor 里留有一个未运行的 "Untitled query"（旧版迁移），不要运行。
 - **Plus/Pro 分开接入（同日）**：用户提供 Plus 商品 DIRECT_5deb1754176f3999b21113e04ae0eedc（plan weekly，完整周报），并再次确认 Pro 为 DIRECT_08595680b4623f9d982ce509c8ceadfb（plan topic，周报+主题追踪）。代码 VIBE_PRODUCTS 按 tier 分别 charge.query/purchase.consult；单个商品失败（如 Plus 审核中）不影响另一个的已开通权益。迁移（仍是 20261129130000，未上生产，原地改写）：新增 vibe_pay_products（两个ID钉死对应 plan）、account_memberships.vibe_weekly_expires_at/vibe_topic_expires_at、权益表主键 (owner_id, product_id)、sync RPC 增加 p_product_id；Plus 只进周报读权限，Pro 进周报+主题。会员页改为 Plus/Pro 两张卡，配置未开时也显示价格。22项SQL、50项Node测试、构建通过。生产迁移尚未运行；VIBE_PAY_ENABLED 必须等迁移跑完再设。用户可用个人实名支付宝账号在开放平台建「网页/移动应用」（企业账号只是第三方应用要求）。
+- **生产迁移已执行（同日）**：在 Supabase SQL Editor 运行 20261129130000（内容 sha256 前缀 739d4ef0aa07af81，与仓库文件一致），单事务提交成功；与之前一样未写入迁移历史表，不能 db push 重放。核验：匿名调用 get_vibe_pay_status 返回 enabled=false、products=[topic:DIRECT_0859…, weekly:DIRECT_5deb…]；检查查询 product_rows=2、vibe_enabled=false、summary_plus=true，迁移内自检（周报读权限含 Plus）通过。收款仍未开：还差用户在开放平台建网页应用、Vercel 填 ALIPAY_APP_ID/ALIPAY_PRIVATE_KEY/ALIPAY_PUBLIC_KEY、运行 scripts/vibe_pay_enable_sql.cjs 生成的开关 SQL，最后再设 VIBE_PAY_ENABLED=true 并重新部署。SQL Editor 另一个旧 "Untitled query" 标签是旧单商品迁移，不要运行（运行也会因表已存在整体回滚）。
 - 建议定价：Pro 月¥9.99/季¥26.9/年¥99；Plus 月¥5.99/季¥15.9/年¥59（季约九折，年约付10个月）。
 
 ### 仍需用户做（按顺序）
