@@ -182,11 +182,32 @@ def _norm_title(text: str) -> str:
     return re.sub(r"[\s《》“”\"'（）()、，,：:·—\-]", "", text or "")
 
 
-def find_doc_number(paragraphs: list[str]) -> str | None:
+def _trim_doc_number(raw: str) -> str:
+    num = re.sub(r"\s+", "", raw)
+    # 正则前缀可能吞进标题尾巴：「…的通知教督〔2023〕5号」→「教督〔2023〕5号」
+    return re.sub(r"^.*(?:通知|意见|办法|方案|决定|公告|公示|规定|细则|指南|的|》|」)", "", num)
+
+
+def find_doc_number(paragraphs: list[str], title: str = "", leading_ok: bool = False) -> str | None:
+    """只认单独成行的文号，或紧跟在标题后面的文号。
+
+    正文里「各地应按闽财教〔2020〕7号文件…」「根据《…》（教基〔2025〕1号）」这类引用不算。
+    leading_ok 用于附件名：「晋教师〔2026〕4号山西省教育厅关于…」。
+    """
+    title_clean = clean_text(title)
     for p in paragraphs[:8]:
-        m = DOC_NUMBER_RE.search(p)
-        if m and len(p) <= 60:
-            return re.sub(r"\s+", "", m.group(0))
+        after_title = False
+        if title_clean and p.startswith(title_clean):
+            p = p[len(title_clean):].lstrip(" ，,")
+            after_title = True
+        m = DOC_NUMBER_RE.match(p)
+        if not m:
+            continue
+        standalone = len(p) - m.end() <= 2
+        if standalone or after_title or leading_ok:
+            num = _trim_doc_number(m.group(0))
+            if DOC_NUMBER_RE.fullmatch(num):
+                return num
     return None
 
 
@@ -198,17 +219,21 @@ def summarize_paragraphs(paragraphs: list[str], title: str = "") -> str | None:
     title_clean = clean_text(title)
     for p in paragraphs:
         # 正文首段常把标题和文号连在一起：「…的通知教基厅函〔2025〕12号 为做好…」
+        after_title = False
         if title_clean and p.startswith(title_clean) and len(p) > len(title_clean) + 8:
             p = p[len(title_clean):].lstrip(" ，,")
+            after_title = True
         lead = DOC_NUMBER_RE.match(p)
-        if lead and len(p) > lead.end() + 8:
+        # 只去掉紧跟标题的本文文号；「各地应按闽财教〔2020〕7号文件…」是正文引用，保留
+        if lead and len(p) > lead.end() + 8 and (after_title or p[lead.end()] in " ，,"):
             p = p[lead.end():].lstrip(" ，,")
         key = _norm_title(p)
         if not key or len(p) < 8:
             continue
         if title_key and (key == title_key or key in title_key or (len(key) > 6 and title_key in key and len(p) < len(title) + 12)):
             continue
-        if DOC_NUMBER_RE.fullmatch(p.strip()) or (DOC_NUMBER_RE.search(p) and len(p) <= 40):
+        doc_in_p = DOC_NUMBER_RE.search(p)
+        if doc_in_p and len(p) - len(doc_in_p.group(0)) <= 2:
             continue
         if SALUTATION_RE.match(p) or p.startswith(("附件", "相关附件", "附：")) or ATTACHMENT_RE.search(p):
             continue
@@ -254,7 +279,7 @@ def extract_detail(html: str | bytes, url: str = "", title: str = "") -> dict:
                         if ATTACHMENT_RE.search(a["href"])]
     paragraphs = extract_body_paragraphs(soup)
     # 正文只有 PDF 附件时，文号常写在附件名里：「晋教师〔2026〕4号山西省教育厅关于…」
-    doc_number = find_doc_number(paragraphs) or find_doc_number([t[:60] for t in attachment_texts])
+    doc_number = find_doc_number(paragraphs, title or page_title or "") or find_doc_number(attachment_texts, leading_ok=True)
     body_summary = summarize_paragraphs(paragraphs, title or page_title or "")
 
     usable_description = (

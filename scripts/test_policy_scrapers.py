@@ -2,17 +2,28 @@
 
 import sys
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 from bs4 import BeautifulSoup
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import fetch_policy
 from fetch_policy import (
     PROVINCIAL_EDUCATION_SOURCES,
+    ExistingIndex,
     extract_brookings_listing_abstract,
+    make_article,
+    process_source,
+    scrape_moe,
     should_keep_target_content,
+    source_for_url,
+    to_row,
 )
+from page_extract import extract_detail, looks_like_byline
 
 
 class BrookingsListingTests(unittest.TestCase):
@@ -131,6 +142,168 @@ class ProvincialSourceCoverageTests(unittest.TestCase):
             "云南", "西藏", "陕西", "甘肃", "青海", "宁夏", "新疆",
         }
         self.assertEqual({source[0] for source in PROVINCIAL_EDUCATION_SOURCES}, expected)
+
+
+GOV_DETAIL = """
+<html><head>
+<meta name="ArticleTitle" content="教育部关于印发《幼儿园督导评估办法》的通知">
+<meta name="PubDate" content="2024-02-04 10:30">
+<meta name="description" content="教育部门户网站由教育部主办，权威发布教育政策">
+</head><body>
+<div class="TRS_UEDITOR">
+<p>教育部关于印发《幼儿园督导评估办法》的通知教督〔2023〕5号 各省、自治区、直辖市教育厅（教委）：</p>
+<p>各省、自治区、直辖市教育厅（教委）：</p>
+<p>《幼儿园督导评估办法》已经教育部党组会审议通过，现印发给你们，请遵照执行。</p>
+<p>附件：幼儿园督导评估办法.pdf</p>
+<p>教育部</p>
+<p>2023年12月29日</p>
+</div>
+<div class="footer"><p>版权所有：中华人民共和国教育部 京ICP备10028400号</p></div>
+</body></html>
+"""
+
+
+class PageExtractTests(unittest.TestCase):
+    def test_gov_page_date_doc_number_and_abstract(self):
+        info = extract_detail(
+            GOV_DETAIL.encode("utf-8"),
+            "http://www.moe.gov.cn/srcsite/A11/s7057/202402/t20240204_1114341.html",
+            "教育部关于印发《幼儿园督导评估办法》的通知",
+        )
+        self.assertEqual(info["published_at"], "2024-02-04")
+        self.assertEqual(info["doc_number"], "教督〔2023〕5号")
+        self.assertTrue(info["abstract"].startswith("《幼儿园督导评估办法》已经教育部党组会审议通过"))
+        # 整站简介、附件名、落款都不能进摘要
+        self.assertNotIn("门户网站", info["abstract"])
+        self.assertNotIn(".pdf", info["abstract"])
+        self.assertNotIn("2023年12月29日", info["abstract"])
+
+    def test_title_and_doc_number_prefix_is_stripped(self):
+        page = """<html><body><div id="zoom">
+        <p>教育部办公厅关于开展2025年全国学前教育宣传月活动的通知教基厅函〔2025〕12号 为做好第十四个全国学前教育宣传月活动，现将有关事项通知如下。</p>
+        </div></body></html>"""
+        info = extract_detail(page, "https://www.gov.cn/zhengce/zhengceku/202505/content_7022357.htm",
+                              "教育部办公厅关于开展2025年全国学前教育宣传月活动的通知")
+        self.assertTrue(info["abstract"].startswith("为做好第十四个全国学前教育宣传月活动"))
+        self.assertEqual(info["doc_number"], "教基厅函〔2025〕12号")
+
+    def test_doc_number_from_pdf_attachment_when_body_is_attachment(self):
+        page = """<html><head><meta name="PubDate" content="2026-11-27 09:00"></head><body>
+        <div class="view"><a href="./P020261127702875403730.pdf">晋教师〔2026〕4号山西省教育厅关于实施山西省第三期幼儿园名园长培养计划的通知.pdf</a></div>
+        </body></html>"""
+        info = extract_detail(page, "https://jyt.shanxi.gov.cn/x/t20261127_1.html",
+                              "山西省教育厅关于实施山西省第三期幼儿园名园长培养计划的通知")
+        self.assertEqual(info["doc_number"], "晋教师〔2026〕4号")
+        self.assertIsNone(info["abstract"])
+
+    def test_cited_doc_number_in_body_is_not_taken_as_own(self):
+        page = """<html><body><div id="zoom">
+        <p>各地应按闽财教〔2020〕7号文件要求及时拨付。</p>
+        <p>为提高学前教育经费保障水平，促进学前教育事业持续健康发展，现下达补助资金。</p>
+        </div></body></html>"""
+        info = extract_detail(page, "https://jyt.fujian.gov.cn/x/t20260903_1.htm",
+                              "福建省财政厅福建省教育厅关于下达2026年学前生均公用经费省级补助资金的通知")
+        self.assertIsNone(info["doc_number"])
+        self.assertTrue(info["abstract"].startswith("各地应按闽财教〔2020〕7号文件要求"))
+
+    def test_english_page_prefers_og_description_and_jsonld_date(self):
+        page = """<html><head>
+        <meta property="og:description" content="Katharine Sadowski finds that 35 years of policy have not closed the pay gap.">
+        <script type="application/ld+json">{"@graph":[{"@type":"Article","datePublished":"2026-08-04T18:03:05+00:00"}]}</script>
+        </head><body><article><p>For more than three decades, expanding child care has been a goal.</p></article></body></html>"""
+        info = extract_detail(page, "https://www.brookings.edu/articles/child-care-pay/", "Child care pay still lags")
+        self.assertEqual(info["published_at"], "2026-08-04")
+        self.assertTrue(info["abstract"].startswith("Katharine Sadowski finds"))
+
+    def test_byline_detection(self):
+        self.assertTrue(looks_like_byline("Rahm Emanuel, Jon Valant"))
+        self.assertTrue(looks_like_byline("2026"))
+        self.assertFalse(looks_like_byline("Teachers describe five practical risks of anthropomorphic AI."))
+
+
+class SourceAttributionTests(unittest.TestCase):
+    def test_reposted_moe_document_is_attributed_to_moe(self):
+        self.assertEqual(
+            source_for_url("http://www.moe.gov.cn/srcsite/A06/s3321/202607/t20260701_1442258.html", "宁夏回族自治区教育厅"),
+            "教育部",
+        )
+
+    def test_own_site_link_keeps_listing_source(self):
+        self.assertEqual(source_for_url("https://jyt.ln.gov.cn/jyt/gk/x.shtml", "辽宁省教育厅"), "辽宁省教育厅")
+
+
+class MoeListTests(unittest.TestCase):
+    def test_relative_links_in_list_are_resolved(self):
+        listing = """<html><body><div class="moe-list"><ul id="list">
+        <li><a href="./202611/t20261117_1458538.html" title="关于幼儿园保育教育质量的通知">关于幼儿园保育教育…</a><span>2026-11-17</span></li>
+        </ul></div></body></html>"""
+        fake = SimpleNamespace(content=listing.encode("utf-8"), url="", raise_for_status=lambda: None)
+        with mock.patch.object(fetch_policy, "MOE_LIST_PAGES", ["http://www.moe.gov.cn/jyb_xxgk/s5743/s5744/"]), \
+             mock.patch.object(fetch_policy, "safe_get", return_value=fake):
+            articles = scrape_moe()
+        self.assertEqual(len(articles), 1)
+        self.assertEqual(articles[0]["source_url"], "http://www.moe.gov.cn/jyb_xxgk/s5743/s5744/202611/t20261117_1458538.html")
+        self.assertEqual(articles[0]["title_original"], "关于幼儿园保育教育质量的通知")
+        self.assertEqual(articles[0]["published_at"], "2026-11-17")
+        self.assertEqual(articles[0]["source_name"], "教育部")
+
+
+class PolicyPrecisionTests(unittest.TestCase):
+    def test_strategic_meeting_news_is_rejected(self):
+        self.assertFalse(should_keep_target_content({
+            "module": "policy", "region": "domestic",
+            "title_original": "陕西省教育厅召开教育强国建设三年行动计划综合改革试点工作调度会",
+        }))
+
+    def test_infant_formula_regulation_is_rejected(self):
+        self.assertFalse(should_keep_target_content({
+            "module": "policy", "region": "domestic",
+            "title_original": "市场监管总局办公厅关于印发《婴幼儿配方食品原料等事项备案工作指南》的通知",
+        }))
+
+    def test_strategic_exception_ignores_abstract_mentions(self):
+        self.assertFalse(should_keep_target_content({
+            "module": "policy", "region": "domestic",
+            "title_original": "关于做好普通高中招生工作的通知",
+            "abstract_original": "为贯彻落实《教育强国建设规划纲要（2024—2035年）》……",
+        }))
+
+
+def _article(title, url, published="2026-11-20"):
+    return make_article(title=title, source_name="测试来源", source_url=url,
+                        module="policy", region="domestic", published_at=published)
+
+
+class PipelineTests(unittest.TestCase):
+    def test_backlog_items_get_fetched_at_on_publish_day(self):
+        now = datetime(2026, 11, 29, 10, tzinfo=timezone(timedelta(hours=8)))
+        old = to_row(_article("关于幼儿园收费的通知", "https://a.gov.cn/1", "2025-12-23"), now)
+        fresh = to_row(_article("关于幼儿园收费的通知", "https://a.gov.cn/2", "2026-11-25"), now)
+        self.assertEqual(old["fetched_at"], "2025-12-23T12:00:00+08:00")
+        self.assertNotIn("fetched_at", fresh)
+        self.assertFalse(any(k.startswith("_") for k in old))
+
+    def test_dead_links_and_duplicate_titles_are_skipped(self):
+        candidates = [
+            _article("关于幼儿园保育教育质量评估的通知", "https://a.gov.cn/dead"),
+            _article("关于幼儿园保育教育质量评估的通知", "https://a.gov.cn/ok"),
+            _article("关于 幼儿园 保育教育质量评估的通知", "https://b.gov.cn/repost"),
+            _article("关于学前教育普及普惠督导评估的公示", "https://a.gov.cn/known"),
+        ]
+
+        def fake_detail(url, title):
+            if url.endswith("/dead"):
+                return {"status": 404}
+            return {"status": 200, "published_at": "2026-11-20", "abstract": "为提升保育教育质量，现将有关事项通知如下。",
+                    "doc_number": None}
+
+        existing = ExistingIndex(urls={"https://a.gov.cn/known"})
+        with mock.patch.object(fetch_policy, "fetch_detail", side_effect=fake_detail), \
+             mock.patch.object(fetch_policy, "DETAIL_SLEEP_SECONDS", 0):
+            report = process_source("测试来源", candidates, existing, dry_run=True)
+        self.assertEqual(report["dead_links"], ["https://a.gov.cn/dead"])
+        self.assertEqual([i["url"] for i in report["items"]], ["https://a.gov.cn/ok"])
+        self.assertEqual(report["items"][0]["abstract"], "为提升保育教育质量，现将有关事项通知如下。")
 
 
 if __name__ == "__main__":

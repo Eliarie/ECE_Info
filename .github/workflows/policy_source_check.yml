@@ -1,0 +1,44 @@
+name: 网站来源检查
+
+# 手动运行：在 GitHub 服务器上演练一遍政策/实践网站抓取，只读不写库。
+# 看每个来源能否连通、候选数和新增条目；报告作为附件下载。
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: 只检查名称包含该文字的来源（留空为全部）
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: 安装依赖
+        run: pip install -r requirements.txt
+      - name: 演练抓取（不写库）
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          ONLY: ${{ inputs.only }}
+        run: |
+          if [ -n "$ONLY" ]; then
+            python scripts/fetch_policy.py --dry-run --report policy_report.json --only "$ONLY"
+          else
+            python scripts/fetch_policy.py --dry-run --report policy_report.json
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: policy-source-report
+          path: policy_report.json
+          if-no-files-found: ignore
+          retention-days: 14
