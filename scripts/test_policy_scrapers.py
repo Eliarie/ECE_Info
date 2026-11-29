@@ -295,15 +295,20 @@ class PipelineTests(unittest.TestCase):
     def test_window_follows_cleanup_retention(self):
         from datetime import date
         today = date(2026, 11, 29)
-        old = _article("关于幼儿园督导评估的通知", "https://a.gov.cn/old", "2025-11-28")
-        kept = _article("关于幼儿园督导评估的通知", "https://a.gov.cn/kept", "2025-11-29")
-        self.assertFalse(fetch_policy.within_window(old, today))   # 366 天前：周一会被放流，不收
-        self.assertTrue(fetch_policy.within_window(kept, today))   # 正好 365 天：保留
-        with mock.patch.object(fetch_policy, "RETENTION_DAYS", 3650):
-            # 保留期更长时，仍以固定起始日为准
-            self.assertEqual(fetch_policy.window_start("policy", today), fetch_policy.POLICY_SINCE)
-        undated = _article("关于幼儿园督导评估的通知", "https://a.gov.cn/x", None)
-        self.assertTrue(fetch_policy.within_window(undated, today))  # 无日期先收，详情页补日期后再判
+
+        def practice(url, published):
+            return make_article(title="Early childhood brief", source_name="Harvard", source_url=url,
+                                module="research_practice", region="international", published_at=published)
+
+        # 实践类与放流同一保留期：366 天前不收，正好 365 天收
+        with mock.patch.object(fetch_policy, "PRACTICE_SINCE", "2020-01-01"):
+            self.assertFalse(fetch_policy.within_window(practice("https://h/old", "2025-11-28"), today))
+            self.assertTrue(fetch_policy.within_window(practice("https://h/kept", "2025-11-29"), today))
+        # 政策永久保留，只按固定起始日
+        self.assertTrue(fetch_policy.within_window(_article("关于幼儿园督导评估办法的通知", "https://a.gov.cn/p", "2024-02-04"), today))
+        self.assertFalse(fetch_policy.within_window(_article("关于幼儿园督导评估办法的通知", "https://a.gov.cn/q", "2023-12-31"), today))
+        # 无日期先收，详情页补日期后再判
+        self.assertTrue(fetch_policy.within_window(practice("https://h/x", None), today))
 
     def test_dead_links_and_duplicate_titles_are_skipped(self):
         candidates = [
