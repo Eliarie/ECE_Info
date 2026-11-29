@@ -41,6 +41,8 @@ SALUTATION_RE = re.compile(r"^各[^。]{2,120}[：:]$")
 SENTENCE_END_RE = re.compile(r"[。！？；.!?]")
 ATTACHMENT_RE = re.compile(r"\.(?:pdf|docx?|xlsx?|wps|ofd|zip|rar)\s*$", re.IGNORECASE)
 CJK_GAP_RE = re.compile(r"(?<=[一-龥，。、；：《》（）“”])\s+(?=[一-龥，。、；：《》（）“”])")
+# 规范性文件页头的信息栏：「规范性文件统一编号：… 有效性：有效 政策解读：…」
+METADATA_LINE_RE = re.compile(r"统一编号|有效性\s*[：:]|索引号\s*[：:]|主题分类\s*[：:]|发布机构\s*[：:]|成文日期\s*[：:]|政策解读\s*[：:]|图解解读\s*[：:]")
 MAX_ABSTRACT_CHARS = 320
 
 
@@ -241,7 +243,7 @@ def summarize_paragraphs(paragraphs: list[str], title: str = "") -> str | None:
             continue  # 落款机关
         if normalize_date(p) and len(p) <= 20:
             continue  # 落款日期
-        if is_boilerplate(p):
+        if is_boilerplate(p) or METADATA_LINE_RE.search(p):
             continue
         if not SENTENCE_END_RE.search(p) and len(p) < 40:
             continue  # 小标题、附件名一类的短行

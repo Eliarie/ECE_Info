@@ -206,6 +206,15 @@ class PageExtractTests(unittest.TestCase):
         self.assertIsNone(info["doc_number"])
         self.assertTrue(info["abstract"].startswith("各地应按闽财教〔2020〕7号文件要求"))
 
+    def test_normative_document_info_bar_is_not_abstract(self):
+        page = """<html><body><div class="article">
+        <p>规范性文件统一编号：ZJAC04-2026-0001 有效性：有效政策解读：《关于加快推进杭州市托育教育一体化进程的实施方案》政策解读</p>
+        <p>为加快推进托育教育一体化进程，现将《实施方案》印发给你们，请结合实际认真贯彻落实。</p>
+        </div></body></html>"""
+        info = extract_detail(page, "https://edu.hangzhou.gov.cn/col/x/art/2026/art_1.html",
+                              "杭州市教育局等四部门印发《关于加快推进杭州市托育教育一体化进程的实施方案》的通知")
+        self.assertTrue(info["abstract"].startswith("为加快推进托育教育一体化进程"))
+
     def test_english_page_prefers_og_description_and_jsonld_date(self):
         page = """<html><head>
         <meta property="og:description" content="Katharine Sadowski finds that 35 years of policy have not closed the pay gap.">

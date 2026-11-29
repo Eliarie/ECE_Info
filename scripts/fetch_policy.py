@@ -108,7 +108,8 @@ PROVINCIAL_EDUCATION_SOURCES = [
     ("西藏", "西藏自治区教育厅", "https://jyt.xizang.gov.cn/", "https://jyt.xizang.gov.cn"),
     ("陕西", "陕西省教育厅", "https://jyt.shaanxi.gov.cn/", "https://jyt.shaanxi.gov.cn"),
     ("甘肃", "甘肃省教育厅", "https://jyt.gansu.gov.cn/", "https://jyt.gansu.gov.cn"),
-    ("青海", "青海省教育厅", "https://jyt.qinghai.gov.cn/", "https://jyt.qinghai.gov.cn"),
+    # 青海首页的文章列表由脚本加载，直接用「通知公告」栏目
+    ("青海", "青海省教育厅", "https://jyt.qinghai.gov.cn/gk/tzgg/", "https://jyt.qinghai.gov.cn"),
     ("宁夏", "宁夏回族自治区教育厅", "https://jyt.nx.gov.cn/", "https://jyt.nx.gov.cn"),
     ("新疆", "新疆维吾尔自治区教育厅", "https://jyt.xinjiang.gov.cn/", "https://jyt.xinjiang.gov.cn"),
 ]
@@ -390,7 +391,7 @@ MOE_LIST_PAGES = [
 
 CITY_EDUCATION_SOURCES = [
     ("深圳市教育局", "https://www.szedu.net/xxgk/zxxxgk/"),
-    ("杭州市教育局", "https://edu.hangzhou.gov.cn/col/col1229284/index.html"),
+    ("杭州市教育局", "https://edu.hangzhou.gov.cn/"),  # 旧栏目 col1229284 已 404，首页列有最新文件
     ("广州市教育局", "https://www.gzedu.gov.cn/xxgk/zxxxgk/"),
     ("成都市教育局", "https://edu.chengdu.gov.cn/cdjyxxgk/c131823/list.shtml"),
     ("苏州市教育局", "https://jyj.suzhou.gov.cn/szsjyj/xxgk/list.shtml"),
@@ -852,7 +853,7 @@ def enrich_existing(dry_run: bool) -> None:
     while True:
         batch = (
             get_supabase().table("articles")
-            .select("id,title_original,abstract_original,abstract_zh,source_url,region,published_at,doi")
+            .select("id,title_original,abstract_original,abstract_zh,source_name,source_url,region,published_at,doi")
             .in_("module", ["policy", "research_practice"]).is_("doi", "null")
             .range(offset, offset + 999).execute().data or []
         )
@@ -860,8 +861,11 @@ def enrich_existing(dry_run: bool) -> None:
         if len(batch) < 1000:
             break
         offset += 1000
+    def misattributed(r):
+        return r["region"] == "domestic" and source_for_url(r["source_url"], r["source_name"]) != r["source_name"]
+
     todo = [r for r in rows if not r.get("published_at") or not r.get("abstract_original")
-            or looks_like_byline(r.get("abstract_original"))]
+            or looks_like_byline(r.get("abstract_original")) or misattributed(r)]
     print(f"网站来源 {len(rows)} 条，需补全 {len(todo)} 条")
     updated, dead = 0, []
     for row in todo:
@@ -875,6 +879,8 @@ def enrich_existing(dry_run: bool) -> None:
             dead.append(row["source_url"])
             continue
         patch = {}
+        if misattributed(row):
+            patch["source_name"] = source_for_url(row["source_url"], row["source_name"])
         if not row.get("published_at") and detail.get("published_at"):
             patch["published_at"] = detail["published_at"]
         old = row.get("abstract_original")
@@ -888,6 +894,9 @@ def enrich_existing(dry_run: bool) -> None:
         if not patch:
             continue
         print(f"  {'[演练] ' if dry_run else ''}补全 {row['title_original'][:50]}：{', '.join(patch)}")
+        for key in ("source_name", "published_at", "abstract_original"):
+            if key in patch:
+                print(f"      {key} = {str(patch[key])[:100]}")
         if not dry_run:
             get_supabase().table("articles").update(patch).eq("id", row["id"]).execute()
         updated += 1
