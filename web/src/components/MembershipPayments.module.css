@@ -2,13 +2,13 @@
 .panel h3, .panel h4 { font-weight: 650; }
 .subtle, .code, .contact, .pagination { color: var(--site-muted); font-size: var(--pay-small); }
 .subtle { display: block; margin-top: .3rem; }
-.panel :is(input, select, textarea) { width: 100%; min-width: 0; border: 1px solid var(--site-line); border-radius: var(--site-radius); background: var(--site-surface); color: var(--site-ink); min-height: var(--pay-control); padding: .5rem .7rem; }
+.panel :is(input, select, textarea) { width: 100%; min-width: 0; border: 1px solid var(--control-border); border-radius: var(--control-radius); background: var(--site-surface); color: var(--site-ink); min-height: var(--pay-control); padding: .5rem .7rem; }
 .panel label { display: flex; flex-direction: column; gap: .35rem; min-width: 0; font-size: var(--pay-small); }
 .panel :is(button,a,input,select,textarea,summary):focus-visible { outline: 2px solid var(--site-accent); outline-offset: 3px; }
-.button, .primary { display: inline-flex; align-items: center; justify-content: center; padding: .5rem .85rem; min-height: var(--pay-control); border: 1px solid var(--site-line); border-radius: var(--site-radius); font-size: var(--pay-small); cursor: pointer; background: var(--site-surface); color: var(--site-ink); }
-.primary { background: var(--site-accent); color: white; border-color: var(--site-accent); }
-.button:hover:enabled { border-color: var(--site-muted); background: var(--site-background); }
-.primary:hover:enabled { background: var(--site-ink); border-color: var(--site-ink); }
+.button, .primary { display: inline-flex; align-items: center; justify-content: center; padding: .5rem .85rem; min-height: var(--pay-control); border: 1px solid var(--control-border); border-radius: var(--control-radius); font-size: var(--pay-small); font-weight: 500; cursor: pointer; background: var(--site-surface); color: var(--site-ink); }
+.primary { background: var(--control-primary); color: white; border-color: var(--control-primary); }
+.button:hover:enabled { border-color: var(--control-border-hover); background: var(--site-tint); }
+.primary:hover:enabled { background: var(--control-primary-hover); border-color: var(--control-primary-hover); }
 .panel button:active:enabled { transform: translateY(1px); }
 .panel button:disabled { cursor: not-allowed; opacity: .55; }
 .purchase, .search { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto; gap: var(--pay-gap); align-items: end; margin-top: var(--pay-gap); }

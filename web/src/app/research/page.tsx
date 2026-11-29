@@ -538,12 +538,12 @@ export default function ResearchPage() {
                       placeholder="例如：近10年 游戏中的同伴冲突"
                       maxLength={80}
                       disabled={busy}
-                      className="h-12 min-w-0 flex-1 rounded-xl border border-gray-200 bg-white px-4 text-[15px] shadow-sm outline-none placeholder:text-gray-400 focus:border-gray-400 focus:ring-4 focus:ring-gray-100 disabled:bg-gray-100"
+                      className="h-12 min-w-0 flex-1 rounded-lg border border-[color:var(--control-border)] bg-white px-4 text-[15px] shadow-sm outline-none placeholder:text-gray-400 focus:border-gray-400 focus:ring-4 focus:ring-gray-100 disabled:bg-gray-100"
                     />
                     <button
                       type="submit"
                       disabled={busy || !normalizeTopic(input)}
-                      className="h-12 flex-shrink-0 rounded-xl bg-accent-800 px-5 text-sm font-medium text-white transition-colors hover:bg-accent-700 disabled:bg-gray-300"
+                      className="control-primary h-12 flex-shrink-0"
                     >
                       {phase === 'searching' ? '检索中…' : '检索'}
                     </button>
@@ -711,7 +711,7 @@ export default function ResearchPage() {
                         type="button"
                         disabled={busy || current.papers.length === 0}
                         onClick={() => void generateReview()}
-                        className="mt-3 h-9 rounded-lg bg-accent-600 px-4 text-sm font-medium text-white transition-colors hover:bg-accent-700 disabled:bg-gray-300"
+                        className="control-primary mt-3"
                       >
                         {phase === 'screening' ? '等筛选完成…' : '生成综述'}
                       </button>
