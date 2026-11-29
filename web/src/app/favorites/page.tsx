@@ -1,7 +1,7 @@
 'use client'
 
-import ArticleBrowser from '@/components/ArticleBrowser'
+import FavoritesBrowser from '@/components/FavoritesBrowser'
 
 export default function FavoritesPage() {
-  return <ArticleBrowser favorites />
+  return <FavoritesBrowser />
 }

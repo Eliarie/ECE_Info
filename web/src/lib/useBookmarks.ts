@@ -14,6 +14,9 @@ export const RESEARCH_SYNCED_DEVICE_KEY = 'research_topics_synced_device'
 const SYNCED_DEVICE_KEYS = [BOOKMARK_SYNCED_DEVICE_KEY, INTEREST_SYNCED_DEVICE_KEY, RESEARCH_SYNCED_DEVICE_KEY]
 // 还没写进云端的收藏改动：文章 id → 收藏 / 取消收藏（离线或请求失败时留着，下次打开补传）
 const BOOKMARK_PENDING_KEY = 'bookmarks_pending'
+// 文章 id → 收藏时间（ISO）。云端有记录时以云端为准；新收藏先记本机时间
+const BOOKMARK_SAVED_AT_KEY = 'bookmarks_saved_at'
+const isMissingRpc = (error: { code?: string } | null) => error?.code === 'PGRST202'
 
 type PendingChanges = Record<string, boolean>
 
@@ -72,6 +75,13 @@ export const getBookmarkDeviceId = () => {
 export function useBookmarks(sourceClient: SupabaseClient | null) {
   const client = isLocalDesignPreview() ? null : sourceClient
   const [bookmarks, setBookmarks] = useState<Set<string>>(new Set())
+  const [savedAt, setSavedAt] = useState<Record<string, string>>({})
+  const savedAtRef = useRef<Record<string, string>>({})
+  const applySavedAt = useCallback((next: Record<string, string>) => {
+    savedAtRef.current = next
+    setSavedAt(next)
+    writeJson(BOOKMARK_SAVED_AT_KEY, next)
+  }, [])
   const bookmarksRef = useRef<Set<string>>(bookmarks)
   const deviceIdRef = useRef<string | null>(null)
 
@@ -104,6 +114,7 @@ export function useBookmarks(sourceClient: SupabaseClient | null) {
   useEffect(() => {
     const localIds = readJson<string[]>(BOOKMARK_STORAGE_KEY, [])
     applyBookmarks(new Set(localIds))
+    applySavedAt(readJson<Record<string, string>>(BOOKMARK_SAVED_AT_KEY, {}))
 
     let deviceId: string
     try {
@@ -129,19 +140,34 @@ export function useBookmarks(sourceClient: SupabaseClient | null) {
           await pushChange(deviceId, articleId, saved)
         }
 
-        const { data, error } = await client.rpc('get_saved_article_ids', { p_device_id: deviceId })
+        // 新接口带收藏时间；数据库还没升级时退回只读 id 的旧接口
+        let rows: { article_id: string; saved_at?: string }[] | null = null
+        const timed = await client.rpc('get_saved_articles_with_time', { p_device_id: deviceId })
         if (cancelled) return
-        if (error) {
-          console.error('Supabase bookmark read error:', error)
+        if (!timed.error) rows = timed.data ?? []
+        else if (isMissingRpc(timed.error)) {
+          const legacy = await client.rpc('get_saved_article_ids', { p_device_id: deviceId })
+          if (cancelled) return
+          if (legacy.error) { console.error('Supabase bookmark read error:', legacy.error); return }
+          rows = legacy.data ?? []
+        } else {
+          console.error('Supabase bookmark read error:', timed.error)
           return
         }
         // 云端为准，再叠上还没补传成功的本地改动
-        const next = new Set<string>((data ?? []).map((row: { article_id: string }) => row.article_id))
+        const next = new Set<string>((rows ?? []).map((row) => row.article_id))
+        const times: Record<string, string> = {}
+        for (const row of rows ?? []) {
+          const time = row.saved_at ?? savedAtRef.current[row.article_id]
+          if (time) times[row.article_id] = time
+        }
         for (const [articleId, saved] of Object.entries(readJson<PendingChanges>(BOOKMARK_PENDING_KEY, {}))) {
           if (saved) next.add(articleId)
           else next.delete(articleId)
         }
+        for (const id of next) if (!times[id] && savedAtRef.current[id]) times[id] = savedAtRef.current[id]
         applyBookmarks(next)
+        applySavedAt(times)
         markSyncedDevice(BOOKMARK_SYNCED_DEVICE_KEY, deviceId)
       } catch (error) {
         console.error('Bookmark sync error:', error)
@@ -149,7 +175,7 @@ export function useBookmarks(sourceClient: SupabaseClient | null) {
     }
     void synchronizeBookmarks()
     return () => { cancelled = true }
-  }, [client, applyBookmarks, pushChange])
+  }, [client, applyBookmarks, applySavedAt, pushChange])
 
   const toggleBookmark = useCallback((id: string) => {
     const next = new Set(bookmarksRef.current)
@@ -157,13 +183,44 @@ export function useBookmarks(sourceClient: SupabaseClient | null) {
     if (shouldSave) next.add(id)
     else next.delete(id)
     applyBookmarks(next)
+    const times = { ...savedAtRef.current }
+    if (shouldSave) times[id] = new Date().toISOString()
+    else delete times[id]
+    applySavedAt(times)
 
     const pending = readJson<PendingChanges>(BOOKMARK_PENDING_KEY, {})
     pending[id] = shouldSave
     writeJson(BOOKMARK_PENDING_KEY, pending)
     const deviceId = deviceIdRef.current
     if (deviceId) void pushChange(deviceId, id, shouldSave)
-  }, [applyBookmarks, pushChange])
+  }, [applyBookmarks, applySavedAt, pushChange])
 
-  return { bookmarks, toggleBookmark }
+  // 批量取消收藏：本地立即生效；云端一次请求，失败的留在待补传里下次自动重试
+  const removeBookmarks = useCallback(async (ids: string[]) => {
+    if (ids.length === 0) return
+    const next = new Set(bookmarksRef.current)
+    const times = { ...savedAtRef.current }
+    const pending = readJson<PendingChanges>(BOOKMARK_PENDING_KEY, {})
+    for (const id of ids) { next.delete(id); delete times[id]; pending[id] = false }
+    applyBookmarks(next)
+    applySavedAt(times)
+    writeJson(BOOKMARK_PENDING_KEY, pending)
+    const deviceId = deviceIdRef.current
+    if (!client || !deviceId) return
+    for (let from = 0; from < ids.length; from += 500) {
+      const chunk = ids.slice(from, from + 500)
+      const { error } = await client.rpc('remove_saved_articles', { p_device_id: deviceId, p_article_ids: chunk })
+      if (!error) {
+        const latest = readJson<PendingChanges>(BOOKMARK_PENDING_KEY, {})
+        for (const id of chunk) if (latest[id] === false) delete latest[id]
+        writeJson(BOOKMARK_PENDING_KEY, latest)
+      } else if (isMissingRpc(error)) {
+        for (const id of chunk) await pushChange(deviceId, id, false)
+      } else {
+        console.error('Supabase bookmark batch remove error:', error)
+      }
+    }
+  }, [client, applyBookmarks, applySavedAt, pushChange])
+
+  return { bookmarks, savedAt, toggleBookmark, removeBookmarks }
 }

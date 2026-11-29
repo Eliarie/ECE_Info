@@ -38,6 +38,10 @@ jobs:
         env:
           NODE_PATH: ${{ runner.temp }}/ece-sql/node_modules
         run: node scripts/test_vibe_pay_sql.cjs
+      - name: 收藏时间与批量取消收藏回归
+        env:
+          NODE_PATH: ${{ runner.temp }}/ece-sql/node_modules
+        run: node scripts/test_saved_articles_sql.cjs
       - name: 后台任务离线回归
         run: |
           pip install --quiet beautifulsoup4 requests
