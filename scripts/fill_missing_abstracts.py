@@ -5,22 +5,51 @@
   SUPABASE_URL=... SUPABASE_KEY=... DEEPSEEK_API_KEY=... python scripts/fill_missing_abstracts.py
 """
 
+import argparse
+import json
 import os
 import re
 import time
 import requests
-from openai import OpenAI
-from supabase import create_client
-
-SUPABASE_URL = os.environ["SUPABASE_URL"]
-SUPABASE_KEY = os.environ["SUPABASE_KEY"]
-DEEPSEEK_API_KEY = os.environ["DEEPSEEK_API_KEY"]
+from pathlib import Path
+from uuid import UUID
 OPENALEX_EMAIL = os.environ.get("OPENALEX_EMAIL", "")
 
-supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
-client = OpenAI(api_key=DEEPSEEK_API_KEY, base_url="https://api.deepseek.com")
-
 BATCH_SIZE = 50
+CURSOR_FILE = Path(os.environ.get("ABSTRACT_CURSOR_FILE", ".cache/abstract-backfill-cursor.json"))
+
+
+def load_cursor(path: Path) -> str | None:
+    try:
+        return str(UUID(json.loads(path.read_text())["last_id"]))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def save_cursor(path: Path, article_id: str):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps({"last_id": str(UUID(article_id))}) + "\n")
+    temporary.replace(path)
+
+
+def load_batch(backend, cursor: str | None) -> list[dict]:
+    def query(after):
+        request = (backend.table("articles")
+                   .select("id, title_original, doi")
+                   .is_("abstract_original", "null")
+                   .is_("abstract_zh", "null")
+                   .eq("region", "international")
+                   .not_.is_("doi", "null")
+                   .order("id"))
+        if after:
+            request = request.gt("id", after)
+        return request.limit(BATCH_SIZE).execute().data or []
+
+    rows = query(cursor)
+    # Keyset pagination survives articles being filled/deleted between runs.
+    # At the end, retry the remaining records from the start on the next pass.
+    return query(None) if not rows and cursor else rows
 
 
 def fetch_abstract_from_crossref(doi: str) -> str | None:
@@ -45,7 +74,7 @@ def fetch_abstract_from_crossref(doi: str) -> str | None:
         abstract = re.sub(r"\s+", " ", abstract)
         return abstract or None
     except Exception as e:
-        print(f"  [ERR] CrossRef 请求失败 {doi}: {e}")
+        print(f"  [ERR] CrossRef 请求失败：{type(e).__name__}")
         return None
 
 
@@ -71,7 +100,7 @@ def fetch_abstract_from_openalex(doi: str) -> str | None:
                 words[pos] = word
         return " ".join(words[i] for i in sorted(words)) or None
     except Exception as e:
-        print(f"  [ERR] OpenAlex 请求失败 {doi}: {e}")
+        print(f"  [ERR] OpenAlex 请求失败：{type(e).__name__}")
         return None
 
 
@@ -90,24 +119,25 @@ def translate_abstract(title: str, abstract: str) -> str | None:
         )
         return resp.choices[0].message.content.strip() or None
     except Exception as e:
-        print(f"  [ERR] DeepSeek 翻译失败: {e}")
+        print(f"  [ERR] DeepSeek 翻译失败：{type(e).__name__}")
         return None
 
 
-def run():
-    result = supabase.table("articles") \
-        .select("id, title_original, doi") \
-        .is_("abstract_original", "null") \
-        .is_("abstract_zh", "null") \
-        .eq("region", "international") \
-        .not_.is_("doi", "null") \
-        .limit(BATCH_SIZE) \
-        .execute()
-
-    articles = result.data
+def run(dry_run=False):
+    from supabase import create_client
+    global supabase, client
+    supabase = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_KEY"])
+    articles = load_batch(supabase, load_cursor(CURSOR_FILE))
     if not articles:
         print("没有缺摘要的文章（或均无 DOI）")
         return
+
+    if dry_run:
+        print(f"演练：本批 {len(articles)} 篇；不查询外部摘要、不调用模型、不写库或推进游标")
+        return
+
+    from openai import OpenAI
+    client = OpenAI(api_key=os.environ["DEEPSEEK_API_KEY"], base_url="https://api.deepseek.com")
 
     print(f"找到 {len(articles)} 篇缺摘要文章，尝试从 CrossRef 获取...")
 
@@ -121,6 +151,7 @@ def run():
 
         if not abstract_original:
             print(f"  [{i+1}/{len(articles)}] [无摘要] {article['title_original'][:50]}…")
+            save_cursor(CURSOR_FILE, article["id"])
             time.sleep(0.3)
             continue
 
@@ -129,7 +160,8 @@ def run():
         supabase.table("articles").update({
             "abstract_original": abstract_original,
             "abstract_zh": abstract_zh,
-        }).eq("id", article["id"]).execute()
+        }).eq("id", article["id"]).is_("abstract_original", "null").is_("abstract_zh", "null").execute()
+        save_cursor(CURSOR_FILE, article["id"])
 
         found += 1
         print(f"  [{i+1}/{len(articles)}] [OK] {article['title_original'][:50]}…")
@@ -139,4 +171,6 @@ def run():
 
 
 if __name__ == "__main__":
-    run()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dry-run", action="store_true")
+    run(dry_run=parser.parse_args().dry_run)

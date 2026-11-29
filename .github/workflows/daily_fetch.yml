@@ -76,12 +76,27 @@ jobs:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
         run: python scripts/translate.py
 
+      - name: 恢复摘要补填位置
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/abstract-backfill-cursor.json
+          key: abstract-backfill-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: abstract-backfill-v1-
+
       - name: 补填缺失摘要
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          OPENALEX_EMAIL: ${{ secrets.OPENALEX_EMAIL }}
         run: python scripts/fill_missing_abstracts.py
+
+      - name: 保存摘要补填位置
+        if: ${{ always() && hashFiles('.cache/abstract-backfill-cursor.json') != '' }}
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/abstract-backfill-cursor.json
+          key: abstract-backfill-v1-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: 分类新文献
         env:

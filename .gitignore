@@ -9,3 +9,4 @@ web/out/
 
 *.tsbuildinfo
 __pycache__/
+.cache/
