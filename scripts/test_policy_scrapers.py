@@ -289,7 +289,7 @@ class PipelineTests(unittest.TestCase):
         old = to_row(_article("关于幼儿园收费的通知", "https://a.gov.cn/1", "2025-12-23"), now)
         fresh = to_row(_article("关于幼儿园收费的通知", "https://a.gov.cn/2", "2026-11-25"), now)
         self.assertEqual(old["fetched_at"], "2025-12-23T12:00:00+08:00")
-        self.assertNotIn("fetched_at", fresh)
+        self.assertEqual(fresh["fetched_at"], now.isoformat())
         self.assertFalse(any(k.startswith("_") for k in old))
 
     def test_dead_links_and_duplicate_titles_are_skipped(self):
@@ -313,6 +313,24 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(report["dead_links"], ["https://a.gov.cn/dead"])
         self.assertEqual([i["url"] for i in report["items"]], ["https://a.gov.cn/ok"])
         self.assertEqual(report["items"][0]["abstract"], "为提升保育教育质量，现将有关事项通知如下。")
+
+    def test_write_retries_after_dropped_connection(self):
+        calls = []
+
+        class Table:
+            def upsert(self, rows, **_):
+                return self
+
+            def execute(self):
+                calls.append(1)
+                if len(calls) == 1:
+                    raise ConnectionError("Server disconnected")
+
+        client = SimpleNamespace(table=lambda _name: Table())
+        with mock.patch.object(fetch_policy, "get_supabase", return_value=client), \
+             mock.patch.object(fetch_policy.time, "sleep"):
+            fetch_policy.upsert_with_retry([{"source_url": "https://a.gov.cn/1"}])
+        self.assertEqual(len(calls), 2)
 
 
 if __name__ == "__main__":

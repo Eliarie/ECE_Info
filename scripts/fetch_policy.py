@@ -740,6 +740,9 @@ def enrich_article(article: dict, detail: dict) -> dict:
 
 def to_row(article: dict, now: datetime) -> dict:
     row = {k: v for k, v in article.items() if not k.startswith("_")}
+    # 批量写入时各行字段必须一致：缺 fetched_at 的行会被写成 NULL（不会用默认值），
+    # 这样的条目进不了任何一期周报，所以总是显式给出。
+    row["fetched_at"] = now.isoformat()
     published = row.get("published_at")
     if published:
         try:
@@ -801,9 +804,27 @@ def process_source(name: str, candidates: list[dict], existing: ExistingIndex, d
         })
     report["new"] = len(rows)
     if rows and not dry_run:
-        get_supabase().table("articles").upsert(rows, on_conflict="source_url", ignore_duplicates=True).execute()
-        report["saved"] = len(rows)
+        try:
+            upsert_with_retry(rows)
+            report["saved"] = len(rows)
+        except Exception as e:
+            report["error"] = f"写库失败 {type(e).__name__}: {str(e)[:100]}"
     return report
+
+
+def upsert_with_retry(rows: list[dict], attempts: int = 3) -> None:
+    """抓详情页耗时较长，数据库连接可能已被服务端关闭；断线重试，必要时重建客户端。"""
+    global supabase
+    for attempt in range(1, attempts + 1):
+        try:
+            get_supabase().table("articles").upsert(rows, on_conflict="source_url", ignore_duplicates=True).execute()
+            return
+        except Exception as e:
+            if attempt == attempts:
+                raise
+            print(f"  [WARN] 写库失败（{type(e).__name__}），第 {attempt} 次重试")
+            supabase = None
+            time.sleep(2 * attempt)
 
 
 def collect_sources():
@@ -898,7 +919,15 @@ def enrich_existing(dry_run: bool) -> None:
             if key in patch:
                 print(f"      {key} = {str(patch[key])[:100]}")
         if not dry_run:
-            get_supabase().table("articles").update(patch).eq("id", row["id"]).execute()
+            for attempt in range(3):
+                try:
+                    get_supabase().table("articles").update(patch).eq("id", row["id"]).execute()
+                    break
+                except Exception:
+                    if attempt == 2:
+                        raise
+                    globals()["supabase"] = None
+                    time.sleep(2)
         updated += 1
     print(f"补全 {updated} 条；死链 {len(dead)} 条（未删除，需人工确认）")
     for url in dead:
