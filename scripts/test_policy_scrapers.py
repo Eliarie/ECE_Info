@@ -133,6 +133,15 @@ class DomesticPolicyFilterTests(unittest.TestCase):
         )
 
 
+class LocalSitesSelectionTests(unittest.TestCase):
+    def test_local_sites_are_only_provincial_and_city_bureaus(self):
+        names = [name for name, _ in fetch_policy.collect_sources(local_sites_only=True)]
+        self.assertEqual(len(names), len(PROVINCIAL_EDUCATION_SOURCES) + len(fetch_policy.CITY_EDUCATION_SOURCES))
+        self.assertNotIn("中国政府网政策文件库", names)
+        self.assertNotIn("Harvard Center on the Developing Child", names)
+        self.assertIn("山西省教育厅", names)
+
+
 class ProvincialSourceCoverageTests(unittest.TestCase):
     def test_all_provincial_level_regions_are_configured(self):
         expected = {
