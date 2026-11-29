@@ -55,6 +55,12 @@ body { background: var(--site-background); color: var(--site-ink); }
 .site-navigation > a { display: inline-flex; justify-content: center; align-items: center; gap: 0.35rem; min-height: 2.5rem; padding: 0.4rem 0.8rem; border-radius: 0.5rem; white-space: nowrap; color: var(--site-muted); font-size: 0.875rem; }
 .site-navigation > a:hover { color: var(--site-ink); }
 .site-navigation > a[aria-current] { color: var(--site-ink); background: rgb(var(--accent-100)); font-weight: 650; }
+.renewal-reminder { display: flex; align-items: center; justify-content: center; gap: 0.75rem; padding: 0.4rem 1rem; border-top: 1px solid var(--site-highlight-line); background: var(--site-highlight-tint); color: var(--site-ink); font-size: 0.8rem; }
+.renewal-reminder a { font-weight: 650; color: var(--site-highlight); text-decoration: underline; text-underline-offset: 0.2em; }
+.renewal-reminder a:hover { color: var(--site-highlight-hover); }
+.renewal-reminder button { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: 50%; color: var(--site-muted); font-size: 1rem; }
+.renewal-reminder button:hover { background: #fff; color: var(--site-ink); }
+.renewal-reminder :is(a,button):focus-visible { outline: 2px solid var(--site-highlight); outline-offset: 2px; }
 .navigation-count { padding: 0.05rem 0.4rem; border-radius: 1rem; font-size: 0.65rem; background: var(--site-tint); color: var(--site-accent); }
 .site-header a:focus-visible, .site-header button:focus-visible, .settings-main :is(button,select,a):focus-visible { outline: 2px solid var(--site-accent); outline-offset: 3px; }
 .settings-main { max-width: 48rem; margin: auto; padding: 2.5rem 2rem 4rem; }

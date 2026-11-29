@@ -4,17 +4,18 @@ import { createContext, useContext, useEffect, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { browserClient } from '@/lib/browserClient'
 import { prepareAccountStorage } from '@/lib/accountStorage'
-import { capturePendingInvite, initializeAccountMembership } from '@/lib/membershipClient'
+import { capturePendingInvite, initializeAccountMembership, type MembershipSummary } from '@/lib/membershipClient'
 import { isLocalDesignPreview } from '@/lib/previewIsolation'
 
-const AccountContext = createContext<{ user: User | null; recovery: boolean; finishRecovery: () => void }>({
-  user: null, recovery: false, finishRecovery: () => {},
+const AccountContext = createContext<{ user: User | null; membership: MembershipSummary | null; recovery: boolean; finishRecovery: () => void }>({
+  user: null, membership: null, recovery: false, finishRecovery: () => {},
 })
 export const useAccount = () => useContext(AccountContext)
 
 export default function AccountProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(!browserClient)
   const [user, setUser] = useState<User | null>(null)
+  const [membership, setMembership] = useState<MembershipSummary | null>(null)
   const [recovery, setRecovery] = useState(false)
   const [error, setError] = useState(false)
 
@@ -45,10 +46,12 @@ export default function AccountProvider({ children }: { children: React.ReactNod
         initialized = true
         // Resolve new-user trial eligibility before pages read weekly access.
         // Membership downtime still leaves existing account data usable.
+        let summary: MembershipSummary | null = null
         if (data.session?.user.email_confirmed_at) {
-          await initializeAccountMembership(data.session.access_token, window.localStorage).catch(() => {})
+          summary = await initializeAccountMembership(data.session.access_token, window.localStorage).catch(() => null)
         }
         if (cancelled) return
+        setMembership(summary)
         setUser(data.session?.user ?? null)
         setReady(true)
       } catch {
@@ -63,5 +66,5 @@ export default function AccountProvider({ children }: { children: React.ReactNod
       {error ? <><p>账号暂时无法连接，请重试。原有数据仍保留在此浏览器。</p><button className="mt-4 rounded border px-4 py-2 focus-visible:ring-2" onClick={() => window.location.reload()}>重新连接</button></> : '正在恢复登录状态…'}
     </div>
   )
-  return <AccountContext.Provider value={{ user, recovery, finishRecovery: () => setRecovery(false) }}>{children}</AccountContext.Provider>
+  return <AccountContext.Provider value={{ user, membership, recovery, finishRecovery: () => setRecovery(false) }}>{children}</AccountContext.Provider>
 }

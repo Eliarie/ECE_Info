@@ -4,7 +4,6 @@ import { AlipaySdk } from 'alipay-sdk'
 
 export const VIBE_PRODUCT_ID = 'DIRECT_08595680b4623f9d982ce509c8ceadfb'
 export const VIBE_PLAN = 'topic' as const
-export const VIBE_PRICE_CENTS = 999
 export const VIBE_CALLBACK_URL = 'https://ecepaper.siyan.me/account/?vibe_return=1#account-plans'
 const PREFIX = 'alipay.aipay.nowpaydirect.'
 export const CLOCK_SKEW_MS = 30_000
@@ -64,19 +63,25 @@ export function approvedAlipayLink(value: unknown, qr = false): string | null {
   } catch { /* Opaque purchase entries still need a safe trusted scheme/host. */ }
   return null
 }
-export type VibeOption = { skuId: string; displayName: string; price: string; durationPeriod: 'MONTH' }
+export const VIBE_PERIODS = ['MONTH', 'QUARTER', 'YEAR'] as const
+export type VibePeriod = typeof VIBE_PERIODS[number]
+export type VibeOption = { skuId: string; displayName: string; price: string; durationPeriod: VibePeriod }
+// Prices are set by the merchant in the Alipay console and charged by Alipay;
+// they are display-only here, so any well-formed positive price is accepted.
+// Only month/quarter/year packs are sold; the database caps a window at 370 days.
 export function durationOptions(charge: Record<string, unknown>): VibeOption[] {
   if (charge.billingMode !== 'ONE_TIME_DURATION' || !Array.isArray(charge.chargingOptions) || !charge.chargingOptions.length || charge.chargingOptions.length > 20) throw new VibePayError('invalid_provider_result')
-  return charge.chargingOptions.map(option => {
+  const options = charge.chargingOptions.map(option => {
     if (!option || typeof option !== 'object') throw new VibePayError('invalid_provider_result')
     const row = option as Record<string, unknown>
     if (typeof row.skuId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(row.skuId) || typeof row.displayName !== 'string' || !row.displayName.trim() || row.displayName.length > 128
-      || row.durationPeriod !== 'MONTH' || typeof row.price !== 'string' || !/^9\.990?$/.test(row.price)) throw new VibePayError('invalid_provider_result')
-    return { skuId: row.skuId, displayName: row.displayName, price: '9.99', durationPeriod: 'MONTH' }
+      || !VIBE_PERIODS.includes(row.durationPeriod as VibePeriod) || typeof row.price !== 'string' || !/^\d{1,5}(\.\d{1,2})?$/.test(row.price) || !(Number(row.price) > 0)) throw new VibePayError('invalid_provider_result')
+    return { skuId: row.skuId, displayName: row.displayName.trim(), price: Number(row.price).toFixed(2), durationPeriod: row.durationPeriod as VibePeriod }
   })
+  return options.sort((a, b) => VIBE_PERIODS.indexOf(a.durationPeriod) - VIBE_PERIODS.indexOf(b.durationPeriod))
 }
 export type VibeResult = {
-  productId: string; plan: 'topic'; amountCents: 999; capabilityStatus: string;
+  productId: string; plan: 'topic'; capabilityStatus: string;
   decision: 'ALLOW' | 'PURCHASE_REQUIRED' | 'DENY'; validFrom: string | null; validUntil: string | null;
   purchaseUrl: string | null; purchaseQrCode: string | null; options: VibeOption[]; traceId: string | null;
 }
@@ -109,13 +114,16 @@ export async function queryVibeEntitlement(client: VibeClient, accountId: string
     // right after a purchase. The database applies the same 30-second bound.
     if (Date.parse(validFrom) > now + CLOCK_SKEW_MS || Date.parse(validUntil) <= now || Date.parse(validUntil) <= Date.parse(validFrom)) throw new VibePayError('invalid_provider_result')
     // Existing rights survive a stopped-sale product. Never add a local month.
+    // Tier prices are informational here (renewal opens after expiry); a
+    // malformed tier list must not hide an already confirmed entitlement.
+    try { options = durationOptions(charge) } catch { options = [] }
   } else if (decision === 'PURCHASE_REQUIRED' && charge.capabilityStatus === 'ENABLED' && consult.capabilityStatus === 'ENABLED') {
     options = durationOptions(charge)
     purchaseUrl = approvedAlipayLink(consult.purchaseUrl)
     qr = approvedAlipayLink(consult.purchaseQrCode, true)
     if (!purchaseUrl && !qr) throw new VibePayError('invalid_provider_result')
   }
-  return { productId: VIBE_PRODUCT_ID, plan: VIBE_PLAN, amountCents: VIBE_PRICE_CENTS,
+  return { productId: VIBE_PRODUCT_ID, plan: VIBE_PLAN,
     capabilityStatus: charge.capabilityStatus, decision, validFrom, validUntil, purchaseUrl, purchaseQrCode: qr, options,
     traceId: typeof consult.traceId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(consult.traceId) ? consult.traceId : null }
 }

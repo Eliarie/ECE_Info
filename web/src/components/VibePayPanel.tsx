@@ -9,6 +9,8 @@ import styles from './MembershipPayments.module.css'
 
 type AuditRow = { id: string; account_email: string | null; account_id: string; product_id: string; decision: string; valid_from: string | null; valid_until: string | null; checked_at: string; fulfilled_at: string | null; trace_id: string | null }
 const time = (value: string | null) => value ? new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) : '—'
+const PERIOD: Record<string, string> = { MONTH: '月卡', QUARTER: '季卡', YEAR: '年卡' }
+const RENEW_WINDOW_MS = 3 * 86400_000
 const decisionLabel = (decision: string) => decision === 'ALLOW' ? 'Pro 已开通' : decision === 'DENY' ? '支付宝未确认' : '未开通'
 
 function VibeAudit() {
@@ -78,11 +80,13 @@ export default function VibePayPanel({ onChanged }: { onChanged: () => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id, preview, refresh])
   const active = result?.decision === 'ALLOW' && result.fulfillment === 'confirmed'
-  return <div className={styles.panel}><h3>开通 Pro · ¥9.99 / 月</h3><p className={styles.subtle}>支付宝付款，一次开通 1 个月，到期不自动扣费。</p>
+  const ending = active && result.validUntil ? Date.parse(result.validUntil) - Date.now() <= RENEW_WINDOW_MS : false
+  const tiers = result?.options?.length ? result.options.map(option => `${PERIOD[option.durationPeriod] ?? option.displayName} ¥${option.price}`).join(' · ') : '月卡 ¥9.99 起'
+  return <div className={styles.panel}><h3>开通 Pro</h3><p className={styles.subtle}>{tiers}。支付宝付款，到期不自动扣费。</p>
     {preview ? <p className={styles.notice}>本地预览不会发起真实支付。</p> : !user ? <Link href="/settings/#account" className={styles.button}>登录后开通</Link> : closed ? <p className={styles.subtle}>在线开通即将开放。</p> : <>
       {busy && <p role="status" className={styles.subtle}>正在查询会员状态…</p>}
       {error && <p role="alert" className={styles.notice}>{error}</p>}
-      {active && <div className={styles.notice}><strong>Pro 已开通</strong><p>有效期至 {time(result.validUntil)}（北京时间）</p></div>}
+      {active && <div className={styles.notice}><strong>Pro 已开通</strong><p>有效期至 {time(result.validUntil)}（北京时间）</p><p className={styles.subtle}>{ending ? '即将到期。到期后本页会出现付款按钮，当天即可续费。' : '到期后可在本页续费，有效期内无需重复购买。'}</p></div>}
       {result?.decision === 'PURCHASE_REQUIRED' && (result.purchaseUrl || result.purchaseQrCode
         ? <div className={styles.actions}>{result.purchaseUrl && <a className={styles.primary} href={result.purchaseUrl}>手机支付宝付款</a>}{result.purchaseQrCode && <a className={styles.button} href={result.purchaseQrCode} target="_blank" rel="noopener noreferrer">电脑扫码付款</a>}</div>
         : <p className={styles.subtle}>暂停新开通，已开通的会员不受影响。</p>)}

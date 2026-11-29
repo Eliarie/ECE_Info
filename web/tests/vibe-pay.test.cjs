@@ -52,13 +52,18 @@ test('purchase links must come from Alipay schemes or hosts', () => {
   }
 })
 
-test('only the configured monthly ¥9.99 duration pack is offered', () => {
-  assert.equal(vibe.durationOptions({ billingMode: 'ONE_TIME_DURATION', chargingOptions: [option] }).map(row => row.price).join(), "9.99")
+test('month, quarter and year packs are offered in order; malformed tiers are rejected', () => {
+  const quarter = { ...option, skuId: 'Q1', displayName: '季卡', price: '26.9', durationPeriod: 'QUARTER' }
+  const year = { ...option, skuId: 'Y1', displayName: '年卡', price: '99', durationPeriod: 'YEAR' }
+  const rows = vibe.durationOptions({ billingMode: 'ONE_TIME_DURATION', chargingOptions: [year, option, quarter] })
+  assert.equal(rows.map(row => `${row.durationPeriod}:${row.price}`).join(), 'MONTH:9.99,QUARTER:26.90,YEAR:99.00')
   for (const charge of [
     { billingMode: 'QUANTITY', chargingOptions: [option] },
     { billingMode: 'ONE_TIME_DURATION', chargingOptions: [] },
-    { billingMode: 'ONE_TIME_DURATION', chargingOptions: [{ ...option, price: '0.01' }] },
-    { billingMode: 'ONE_TIME_DURATION', chargingOptions: [{ ...option, durationPeriod: 'YEAR' }] },
+    { billingMode: 'ONE_TIME_DURATION', chargingOptions: [{ ...option, price: '0' }] },
+    { billingMode: 'ONE_TIME_DURATION', chargingOptions: [{ ...option, price: '-1' }] },
+    { billingMode: 'ONE_TIME_DURATION', chargingOptions: [{ ...option, price: '9.999' }] },
+    { billingMode: 'ONE_TIME_DURATION', chargingOptions: [{ ...option, durationPeriod: 'WEEK' }] },
   ]) assert.throws(() => vibe.durationOptions(charge), { message: 'invalid_provider_result' })
 })
 
@@ -77,6 +82,7 @@ test('ALLOW returns the provider window and tolerates small clock skew only', as
   const now = Date.parse('2026-11-29T12:00:00Z')
   const allow = from => fakeClient({ decision: 'ALLOW', validFrom: shanghai(from), validUntil: shanghai(now + 30 * 86400_000) })
   const ok = await vibe.queryVibeEntitlement(allow(now + 10_000), ACCOUNT, now)
+  assert.equal(ok.options.length, 1)
   assert.equal(ok.validUntil, new Date(now + 30 * 86400_000).toISOString())
   assert.equal(ok.purchaseUrl, null)
   await assert.rejects(() => vibe.queryVibeEntitlement(allow(now + 5 * 60_000), ACCOUNT, now), { message: 'invalid_provider_result' })

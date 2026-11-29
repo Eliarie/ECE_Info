@@ -94,7 +94,7 @@ begin
     raise invalid_parameter_value using message='Invalid Vibe Pay observation'; end if;
   if p_decision='ALLOW' then
     if p_valid_from is null or p_valid_until is null or p_valid_from>current_time_value+interval '30 seconds' or p_valid_until<=current_time_value
-      or p_valid_until<=p_valid_from or p_valid_until>p_valid_from+interval '35 days' then
+      or p_valid_until<=p_valid_from or p_valid_until>p_valid_from+interval '370 days' then
       raise invalid_parameter_value using message='Invalid current duration entitlement'; end if;
   elsif p_valid_from is not null or p_valid_until is not null then
     raise invalid_parameter_value using message='Non-ALLOW observation must not contain an entitlement window';

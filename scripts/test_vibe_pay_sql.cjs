@@ -89,7 +89,7 @@ async function check(name,fn) { await owner(); await fn(); passed++; console.log
   await check('invalid, future, expired, overlong and stale observation windows never grant new access',async()=>{
     await as(2)
     for(const extra of [{from:null},{until:null},{from:new Date(Date.now()+60000).toISOString()},{until:new Date(Date.now()-60000).toISOString()},
-      {until:new Date(Date.now()+100*86400000).toISOString()},{observed:new Date(Date.now()-6*60000).toISOString()},
+      {until:new Date(Date.now()+400*86400000).toISOString()},{observed:new Date(Date.now()-6*60000).toISOString()},
       {observed:new Date(Date.now()+2*60000).toISOString()},{decision:'UNKNOWN'},{trace:'x'.repeat(129)}])await assert.rejects(()=>sync(input('ALLOW',extra)))
     await assert.rejects(()=>sync(input('DENY',{from,until})))
     await owner();assert.equal(await scalar('select count(*)::integer from public.account_memberships where user_id=$1',[id(2)]),0)
@@ -97,6 +97,10 @@ async function check(name,fn) { await owner(); await fn(); passed++; console.log
   await check('a purchase stamped a few seconds ahead by the provider clock is still delivered',async()=>{
     await as(7);const result=await sync(input('ALLOW',{from:new Date(Date.now()+10000).toISOString()}))
     assert.equal(result.saved,true);assert.ok(result.fulfilled_at);assert.equal((await scalar('select public.get_membership_summary()')).plan,'topic')
+  })
+  await check('a yearly pack window is delivered with its exact provider expiry',async()=>{
+    await as(8);const yearUntil=new Date(Date.now()+364*86400000).toISOString();const result=await sync(input('ALLOW',{until:yearUntil}))
+    assert.equal(Date.parse(result.expires_at),Date.parse(yearUntil));assert.equal((await scalar('select public.get_membership_summary()')).plan,'topic')
   })
   await check('delivery/audit write failure rolls back source, request, entitlement and membership creation; retry succeeds once',async()=>{
     const attempt=input();await db.exec("create function public.fixture_vibe_failure() returns trigger language plpgsql as $$begin raise exception 'synthetic audit write failure'; end$$;create trigger fixture_fail_vibe before insert on public.vibe_pay_checks for each row execute function public.fixture_vibe_failure()")
