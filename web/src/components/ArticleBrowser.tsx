@@ -487,12 +487,12 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
                         onClick={handleAllTopicsClick}
                         className={`flex min-h-10 items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors ${
                           activeTopic === null
-                            ? 'bg-gray-900 text-white'
+                            ? 'choice-active'
                             : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
                         }`}
                       >
                         <span>{text.all}</span>
-                        <span className={`min-w-6 text-right ${activeTopic === null ? 'text-gray-300' : 'text-gray-400'}`}>
+                        <span className={`min-w-6 text-right ${activeTopic === null ? 'choice-count' : 'text-gray-400'}`}>
                           {totalCount}
                         </span>
                       </button>
@@ -503,12 +503,12 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
                           onClick={() => handleTopicClick(t)}
                           className={`flex min-h-10 items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-left text-xs leading-snug transition-colors ${
                             activeTopic === t
-                              ? 'bg-gray-900 text-white'
+                              ? 'choice-active'
                               : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                           }`}
                         >
                           <span className="min-w-0">{getTopicLabel(t, displayLanguage)}</span>
-                          <span className={`min-w-6 flex-shrink-0 text-right ${activeTopic === t ? 'text-gray-300' : 'text-gray-400'}`}>
+                          <span className={`min-w-6 flex-shrink-0 text-right ${activeTopic === t ? 'choice-count' : 'text-gray-400'}`}>
                             {count}
                           </span>
                         </button>
@@ -524,12 +524,12 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
                   onClick={handleAllTopicsClick}
                   className={`flex w-full items-center justify-between gap-6 rounded-lg px-3 py-1.5 text-left text-sm transition-colors ${
                     activeTopic === null && !showFavorites
-                      ? 'bg-gray-900 text-white'
+                      ? 'choice-active'
                       : 'text-gray-700 hover:bg-gray-100'
                   }`}
                 >
                   <span>{text.all}</span>
-                  <span className={`min-w-9 text-right text-xs ${activeTopic === null && !showFavorites ? 'text-gray-300' : 'text-gray-400'}`}>
+                  <span className={`min-w-9 text-right text-xs ${activeTopic === null && !showFavorites ? 'choice-count' : 'text-gray-400'}`}>
                     {totalCount}
                   </span>
                 </button>
@@ -540,11 +540,11 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
                       key={t}
                       onClick={() => handleTopicClick(t)}
                       className={`flex w-full items-center justify-between gap-6 rounded-lg px-3 py-1.5 text-left text-sm transition-colors ${
-                        isActive ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-100'
+                        isActive ? 'choice-active' : 'text-gray-600 hover:bg-gray-100'
                       }`}
                     >
                       <span className="min-w-0 leading-snug">{getTopicLabel(t, displayLanguage)}</span>
-                      <span className={`min-w-9 flex-shrink-0 text-right text-xs ${isActive ? 'text-gray-300' : 'text-gray-400'}`}>
+                      <span className={`min-w-9 flex-shrink-0 text-right text-xs ${isActive ? 'choice-count' : 'text-gray-400'}`}>
                         {count > 0 ? count : '—'}
                       </span>
                     </button>

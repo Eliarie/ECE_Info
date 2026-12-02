@@ -133,13 +133,24 @@ class DomesticPolicyFilterTests(unittest.TestCase):
         )
 
 
-class LocalSitesSelectionTests(unittest.TestCase):
-    def test_local_sites_are_only_provincial_and_city_bureaus(self):
-        names = [name for name, _ in fetch_policy.collect_sources(local_sites_only=True)]
-        self.assertEqual(len(names), len(PROVINCIAL_EDUCATION_SOURCES) + len(fetch_policy.CITY_EDUCATION_SOURCES))
-        self.assertNotIn("中国政府网政策文件库", names)
-        self.assertNotIn("Harvard Center on the Developing Child", names)
+class SourceScopeTests(unittest.TestCase):
+    def names(self, scope):
+        return [name for name, _ in fetch_policy.collect_sources(scope)]
+
+    def test_domestic_is_gov_moe_and_all_bureaus(self):
+        names = self.names("domestic")
+        self.assertEqual(len(names), 2 + len(PROVINCIAL_EDUCATION_SOURCES) + len(fetch_policy.CITY_EDUCATION_SOURCES))
+        self.assertIn("中国政府网政策文件库", names)
+        self.assertIn("教育部", names)
         self.assertIn("山西省教育厅", names)
+        self.assertNotIn("Harvard Center on the Developing Child", names)
+
+    def test_international_has_no_chinese_government_sources(self):
+        self.assertEqual(self.names("international"),
+                         ["Brookings Institution", "Harvard Center on the Developing Child", "OMEP"])
+
+    def test_all_is_domestic_then_international(self):
+        self.assertEqual(self.names("all"), self.names("domestic") + self.names("international"))
 
 
 class DeadLinkTests(unittest.TestCase):

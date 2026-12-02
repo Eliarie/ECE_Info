@@ -29,7 +29,7 @@ export default function TabBar({ module, region, language, onModuleChange, onReg
             onClick={() => onModuleChange(m)}
             className={`min-h-10 whitespace-nowrap rounded-lg px-2.5 text-sm transition-colors sm:px-3 ${
               module === m
-                ? 'bg-gray-100 font-semibold text-gray-900'
+                ? 'choice-active'
                 : 'text-gray-500 hover:text-gray-900'
             }`}
           >

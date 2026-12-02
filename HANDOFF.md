@@ -7,7 +7,7 @@
 - **安全**：`.claude/settings.local.json`（Claude Code 本地权限设置）10-22 起被提交进了**公开仓库**，里面有 DeepSeek API key（还有 Supabase anon key 和邮箱）。已从 Git 跟踪中移除并加入 .gitignore（本地文件保留）；但历史提交里仍可见，**必须由用户到 DeepSeek 后台作废并重新生成 key**，再更新 GitHub Secret `DEEPSEEK_API_KEY`、Vercel 环境变量和本机 `.env`。注意：其他电脑 pull 这次提交时，git 会删掉那台机器上的 `.claude/settings.local.json`（只是 Claude Code 的本地权限设置，丢了会重新询问）。
 - **依赖**：`ws` 8.22.0 → 8.23.1（高危 DoS，supabase-js 间接依赖），只改锁文件这一项；`npm audit` 0 个漏洞。
 - **CI**：「功能与付款回归」补上原来漏跑的 5 组测试：`test_topic_tracking_sql.cjs`、`test_journal_sources.py`、`test_topic_taxonomy.py`、`test_translation_retention.py`、`test_document_translation.py`（后者需 python-docx，已加到安装）。
-- **每日抓取日志**：GitHub 服务器上约 24 个省市教育部门连不上（403/412/超时，本机 19:00 任务补抓），以前每天 24 条 warning，真正的故障会被淹没。现在 Actions 里省市来源的连接失败合成一条 notice；国家级/国际来源失败、以及能连上但 0 条候选（页面改版）仍然 warning。政策抓取一步设 `PYTHONUNBUFFERED=1`，日志时间戳是真实的（以前整步 6.5 分钟的输出都挤在同一秒）。`test_policy_scrapers.py` 31 项。
+- **每日抓取日志**：GitHub 服务器上约 24 个省市教育部门连不上（403/412/超时；现由本机按需手动抓，见下文 2026-12-02），以前每天 24 条 warning，真正的故障会被淹没。现在 Actions 里省市来源的连接失败合成一条 notice；国家级/国际来源失败、以及能连上但 0 条候选（页面改版）仍然 warning。政策抓取一步设 `PYTHONUNBUFFERED=1`，日志时间戳是真实的（以前整步 6.5 分钟的输出都挤在同一秒）。`test_policy_scrapers.py` 31 项。
 
 ### 同日第二轮：用户「都弄掉」
 
@@ -35,9 +35,7 @@
 - **GitHub 服务器上的可达性（run46275196560）**：17/41。政府网政策文件库、教育部、Harvard、Brookings 正常；约 24 个省市教育厅/局对境外 IP 返回 403/412/超时，本机（国内网络）可达 30/41。OMEP 从境外也被对方断开，暂无数据。
 
 待用户确认：库里 4 条省厅死链（辽宁2、浙江1、云南1）和 2 条 Brookings 活动页（City solutions…、AI in the nursery）未删除；另有 3 条 Brookings 旧条目模块是 policy（应为实践），未改。
-**国内省市来源本机定时抓取（2026-11-29 用户同意「国内的你可以抓，我打开电脑」）**：本机 launchd 任务 `com.ece.domestic-policy-scrape` 每天 19:00 运行 `scripts/local_domestic_scrape.sh`（用户一般晚上七八点开电脑；睡眠错过的 19:00 唤醒后补跑；关机错过的下次开机/登录补跑），只跑 `fetch_policy.py --local-sites`（31 省+5 城市）。每个 19:00 档期只成功一次：上次成功晚于最近一个 19:00 就跳过（状态文件 `last_success_epoch`）。环境：`~/Library/Application Support/ece-scraper/venv`（uv 按 requirements.txt 建），凭据读仓库根目录 `.env`（不进 Git）。日志 `~/Library/Logs/ece-domestic-policy-scrape.log`。首次运行成功：本机可达 26/36（河北、江西、湖南、广西、西藏、青海、深圳 SSL 握手失败，山东 403，甘肃/成都 412 反爬）。任务从当前工作区运行脚本，切到不含 `--local-sites` 的旧分支会失败。
-  - 立即跑一次：`launchctl kickstart -k gui/$(id -u)/com.ece.domestic-policy-scrape`（本档期已成功会跳过；删 `~/Library/Application Support/ece-scraper/last_success_epoch` 可强制）
-  - 停用：`launchctl bootout gui/$(id -u)/com.ece.domestic-policy-scrape && rm ~/Library/LaunchAgents/com.ece.domestic-policy-scrape.plist`
+**国内政策全部改为按需手动抓（2026-12-02）**：政府网、教育部、省市教育部门的政策很久才修订或发布一次，用户会告诉我什么时候抓。本机每日定时任务（launchd `com.ece.domestic-policy-scrape`）已卸载删除；GitHub 每日抓取只跑国外机构（`fetch_policy.py --scope international`：Brookings、Harvard、OMEP）。用户说要抓时在本机跑 `zsh scripts/local_domestic_scrape.sh`（即 `--scope domestic`，38 个来源，需国内网络）。最近一次省市抓取：2026-12-01，可用来源 26/36。环境：`~/Library/Application Support/ece-scraper/venv`（uv 按 requirements.txt 建），凭据读仓库根目录 `.env`（不进 Git）。本机不可达的：河北、江西、湖南、广西、西藏、青海、深圳 SSL 握手失败，山东 403，甘肃/成都 412 反爬。
 
 ## 2026-11-29 支付宝即刻收会员接线 + 界面减负（最新）
 

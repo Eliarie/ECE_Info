@@ -63,12 +63,13 @@ jobs:
           OPENALEX_EMAIL: ${{ secrets.OPENALEX_EMAIL }}
         run: python scripts/fetch_journals.py
 
-      - name: 抓取政策文件
+      # 只抓国外机构；国内政策（政府网/教育部/省市）更新很慢，由用户按需在本机跑 scripts/local_domestic_scrape.sh
+      - name: 抓取国外研究与实践
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
           PYTHONUNBUFFERED: "1"  # 日志按真实时间输出，便于看每个来源耗时
-        run: python scripts/fetch_policy.py
+        run: python scripts/fetch_policy.py --scope international
 
       - name: 翻译新文章
         env:
