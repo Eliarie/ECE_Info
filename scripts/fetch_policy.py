@@ -840,7 +840,7 @@ def upsert_with_retry(rows: list[dict], attempts: int = 3) -> None:
 
 
 def local_site_sources():
-    """省级与城市教育主管部门：不少站点拒绝境外 IP，由国内电脑上的定时任务补抓。"""
+    """省级与城市教育主管部门：不少站点拒绝境外 IP，需在国内电脑上抓。"""
     sources = []
     for _region, name, url, _base in PROVINCIAL_EDUCATION_SOURCES:
         sources.append((name, lambda name=name, url=url: scrape_link_listing(name, url)))
@@ -849,21 +849,31 @@ def local_site_sources():
     return sources
 
 
-def collect_sources(local_sites_only: bool = False):
-    """(来源名, 取候选的函数)；按权威程度排序，先到者在同名去重时胜出。"""
-    if local_sites_only:
-        return local_site_sources()
-    sources = [
+SCOPES = ("all", "international", "domestic")
+
+
+def collect_sources(scope: str = "all"):
+    """(来源名, 取候选的函数)；按权威程度排序，先到者在同名去重时胜出。
+
+    international：国外研究/实践机构，每日自动抓。
+    domestic：政府网、教育部、省市教育部门。政策很久才更新一次，由用户按需在国内电脑上手动抓。
+    """
+    if scope not in SCOPES:
+        raise ValueError(f"scope 只能是 {SCOPES}")
+    domestic = [
         ("中国政府网政策文件库", scrape_gov_policy_library),
         ("教育部", scrape_moe),
-    ]
-    sources += local_site_sources()
-    sources += [
+    ] + local_site_sources()
+    international = [
         ("Brookings Institution", scrape_brookings),
         ("Harvard Center on the Developing Child", scrape_harvard),
         ("OMEP", scrape_omep),
     ]
-    return sources
+    if scope == "domestic":
+        return domestic
+    if scope == "international":
+        return international
+    return domestic + international
 
 
 def print_report(reports: list[dict], dry_run: bool) -> None:
@@ -970,7 +980,7 @@ def ensure_articles_table() -> bool:
 
 
 def run(dry_run: bool = False, report_path: str | None = None, only: str | None = None,
-        local_sites_only: bool = False) -> list[dict]:
+        scope: str = "all") -> list[dict]:
     has_db = bool(os.environ.get("SUPABASE_URL") and os.environ.get("SUPABASE_KEY"))
     if has_db and not ensure_articles_table():
         return []
@@ -980,7 +990,7 @@ def run(dry_run: bool = False, report_path: str | None = None, only: str | None 
     existing = ExistingIndex.load() if has_db else ExistingIndex()
 
     reports = []
-    for name, fetch in collect_sources(local_sites_only):
+    for name, fetch in collect_sources(scope):
         if only and only not in name:
             continue
         print(f"  {name}...")
@@ -1010,11 +1020,11 @@ if __name__ == "__main__":
     parser.add_argument("--dry-run", action="store_true", help="只抓取和打印，不写库")
     parser.add_argument("--report", help="把各来源结果写成 JSON")
     parser.add_argument("--only", help="只跑名称包含该文字的来源")
-    parser.add_argument("--local-sites", action="store_true",
-                        help="只跑省级/城市教育主管部门（供国内电脑上的定时任务使用）")
+    parser.add_argument("--scope", choices=SCOPES, default="all",
+                        help="international=国外机构（每日自动）；domestic=政府网/教育部/省市（按需手动，需国内网络）")
     parser.add_argument("--enrich-existing", action="store_true", help="补全库里缺日期/摘要的旧条目")
     args = parser.parse_args()
     if args.enrich_existing:
         enrich_existing(dry_run=args.dry_run)
     else:
-        run(dry_run=args.dry_run, report_path=args.report, only=args.only, local_sites_only=args.local_sites)
+        run(dry_run=args.dry_run, report_path=args.report, only=args.only, scope=args.scope)

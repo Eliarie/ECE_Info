@@ -14,7 +14,7 @@
 - **GitHub 服务器上的可达性（run46275196560）**：17/41。政府网政策文件库、教育部、Harvard、Brookings 正常；约 24 个省市教育厅/局对境外 IP 返回 403/412/超时，本机（国内网络）可达 30/41。OMEP 从境外也被对方断开，暂无数据。
 
 待用户确认：库里 4 条省厅死链（辽宁2、浙江1、云南1）和 2 条 Brookings 活动页（City solutions…、AI in the nursery）未删除；另有 3 条 Brookings 旧条目模块是 policy（应为实践），未改。
-省市来源（境外被拦的那批）改为按需手动抓：2026-12-02 已取消本机每日定时任务（launchd `com.ece.domestic-policy-scrape` 已卸载并删除），因为政策很久才修订或发布一次。有新政策消息时在本机跑 `zsh scripts/local_domestic_scrape.sh`（即 `fetch_policy.py --local-sites`）。最近一次完整抓取：2026-12-01，可用来源 26/36。
+**国内政策全部改为按需手动抓（2026-12-02）**：政府网、教育部、省市教育部门的政策很久才修订或发布一次，用户会告诉我什么时候抓。本机每日定时任务（launchd `com.ece.domestic-policy-scrape`）已卸载删除；GitHub 每日抓取只跑国外机构（`fetch_policy.py --scope international`：Brookings、Harvard、OMEP）。用户说要抓时在本机跑 `zsh scripts/local_domestic_scrape.sh`（即 `--scope domestic`，38 个来源，需国内网络）。最近一次省市抓取：2026-12-01，可用来源 26/36。
 
 ## 2026-11-29 支付宝即刻收会员接线 + 界面减负（最新）
 
