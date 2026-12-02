@@ -9,7 +9,17 @@
 - **CI**：「功能与付款回归」补上原来漏跑的 5 组测试：`test_topic_tracking_sql.cjs`、`test_journal_sources.py`、`test_topic_taxonomy.py`、`test_translation_retention.py`、`test_document_translation.py`（后者需 python-docx，已加到安装）。
 - **每日抓取日志**：GitHub 服务器上约 24 个省市教育部门连不上（403/412/超时，本机 19:00 任务补抓），以前每天 24 条 warning，真正的故障会被淹没。现在 Actions 里省市来源的连接失败合成一条 notice；国家级/国际来源失败、以及能连上但 0 条候选（页面改版）仍然 warning。政策抓取一步设 `PYTHONUNBUFFERED=1`，日志时间戳是真实的（以前整步 6.5 分钟的输出都挤在同一秒）。`test_policy_scrapers.py` 31 项。
 
-仍待用户决定（未动）：库里 4 条省厅死链和 2 条 Brookings 活动页是否删除；3 条 Brookings 旧条目 module 改为实践；删除遗留的两参数 `prune_unbookmarked_articles(integer, integer)`；Next 16 / Tailwind 4 大版本升级；首页 LCP 约 2.9 秒（首屏要等 会话→周报→论文 三次串行请求，境外数据库）。
+### 同日第二轮：用户「都弄掉」
+
+用户同意删死链、清掉检查出的问题、合并到 main。本会话容器没有数据库凭据（用本地设置文件里的 key 被自动权限拦下），也连不上政务站/Brookings（出口代理拦），没有连接用户电脑，所以数据库改动做成「用户在 Mac 跑一条命令 + SQL Editor 粘一次」：
+
+- **清理迁移** `supabase/migrations/20261202090000_clean_website_entries.sql`（纯 ASCII，可重复执行，末尾检查应全 0）：删除两参数旧函数 `prune_unbookmarked_articles(integer, integer)`；删 Brookings 的 events/people/podcast-episode/videos 页（抓取本来就跳过这些路径）；Brookings/Harvard/OMEP 里 module=policy 的改为 research_practice（与抓取一致；改后按 365 天保留期放流）。PGlite 测试 `scripts/test_website_cleanup_sql.cjs` 已入 CI。**生产尚未执行。**
+- **死链检查** `fetch_policy.py --find-dead-links [输出文件]`：必须在国内网络跑（境外访问苏州栏目页都会假 404）。只把「404/410 或跳到 404/error 页、连续两次」算死链，403/412/超时/证书错误一律不算。输出一整段 SQL = 上面的清理迁移 + 按 id 删死链（限 doi 为空、政策/实践），最后一条 select 合并所有检查，应全 0。收藏了死链的会随级联删除。离线测试 6 项。
+- **首页提速**：`web/src/lib/persistedCache.ts`，周报首屏内容按账号在本机存一份（`ece_page_cache:weekly`，14 天、带版本号）；再次打开先显示、后台照常刷新替换。换账号/退出后第一次读取即删除旧账号那份；本地设计预览不存。模拟每次数据库请求 1.5 秒：首次 3.4 秒出内容，再次打开 0.13 秒，后台新数据随后替换，无页面错误。首次访问（Lighthouse 冷启动）不变——要再快得把论文并进周报 RPC，需改数据库函数，没做。
+- Next 16 / Tailwind 4：当前 Next 15.5.29、`npm audit` 0 漏洞，没有安全理由升级，不做。
+
+**用户要做的**：①到 DeepSeek 后台作废旧 key、换新 key（GitHub Secret / Vercel / 本机 .env 三处）；②在 Mac 的仓库目录 `git pull` 后运行
+`"$HOME/Library/Application Support/ece-scraper/venv/bin/python" scripts/fetch_policy.py --find-dead-links ~/Desktop/ece-cleanup.sql`，把桌面上的 ece-cleanup.sql 全部粘进 Supabase SQL Editor 运行，结果一行全是 0 即完成。
 
 ## 2026-11-29 网站文献（政策/实践）抓取质量（最新）
 

@@ -50,6 +50,10 @@ jobs:
         env:
           NODE_PATH: ${{ runner.temp }}/ece-sql/node_modules
         run: node scripts/test_topic_tracking_sql.cjs
+      - name: 网站条目清理（活动页/分类/旧函数）回归
+        env:
+          NODE_PATH: ${{ runner.temp }}/ece-sql/node_modules
+        run: node scripts/test_website_cleanup_sql.cjs
       - name: 后台任务离线回归
         run: |
           pip install --quiet beautifulsoup4 requests 'python-docx>=1.2.0,<2'

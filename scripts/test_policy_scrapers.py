@@ -142,6 +142,63 @@ class LocalSitesSelectionTests(unittest.TestCase):
         self.assertIn("山西省教育厅", names)
 
 
+class DeadLinkTests(unittest.TestCase):
+    @staticmethod
+    def response(status, url):
+        return SimpleNamespace(status_code=status, url=url)
+
+    def state(self, status, final_url=None, url="https://jyt.ln.gov.cn/art/2025/1/2/art_1.html"):
+        with mock.patch.object(fetch_policy, "safe_get", return_value=self.response(status, final_url or url)):
+            return fetch_policy.link_state(url)
+
+    def test_only_not_found_counts_as_dead(self):
+        self.assertEqual(self.state(404), "dead")
+        self.assertEqual(self.state(410), "dead")
+        self.assertEqual(self.state(200), "ok")
+        # 境外拦截、反爬、服务器故障：不下结论，绝不删
+        for status in (403, 412, 500, 502, 503):
+            self.assertEqual(self.state(status), "unknown", status)
+
+    def test_network_errors_are_unknown(self):
+        with mock.patch.object(fetch_policy, "safe_get", side_effect=fetch_policy.requests.exceptions.ConnectTimeout()):
+            self.assertEqual(fetch_policy.link_state("https://jyt.zj.gov.cn/x.html"), "unknown")
+
+    def test_redirect_to_error_page_is_dead(self):
+        self.assertEqual(self.state(200, "https://jyt.yn.gov.cn/404.html"), "dead")
+        self.assertEqual(self.state(200, "https://jyt.yn.gov.cn/error/"), "dead")
+        self.assertEqual(self.state(200, "https://jyt.yn.gov.cn/zfxxgk/2025/x.html"), "ok")
+
+    def test_dead_needs_two_confirmations(self):
+        flaky = [self.response(404, "https://a.gov.cn/x"), self.response(200, "https://a.gov.cn/x")]
+        with mock.patch.object(fetch_policy, "safe_get", side_effect=flaky), mock.patch.object(fetch_policy.time, "sleep"):
+            self.assertFalse(fetch_policy.confirmed_dead("https://a.gov.cn/x"))
+        gone = [self.response(404, "https://a.gov.cn/x")] * 2
+        with mock.patch.object(fetch_policy, "safe_get", side_effect=gone), mock.patch.object(fetch_policy.time, "sleep"):
+            self.assertTrue(fetch_policy.confirmed_dead("https://a.gov.cn/x"))
+
+    def test_delete_sql_is_ascii_and_limited_to_website_rows(self):
+        sql = fetch_policy.dead_links_sql([
+            {"id": "00000000-0000-4000-8000-000000000001", "title_original": "辽宁省某通知"},
+            {"id": "00000000-0000-4000-8000-000000000002", "title_original": "浙江省某通知"},
+        ])
+        sql.encode("ascii")
+        self.assertIn("doi is null and module in ('policy', 'research_practice')", sql)
+        self.assertEqual(sql.count("'00000000-0000-4000-8000-000000000001'::uuid"), 2)
+        self.assertIn("dead_links_left", sql)
+
+    def test_combined_sql_ends_with_one_check_query(self):
+        cleanup = fetch_policy.CLEANUP_SQL_PATH.read_text(encoding="utf-8")
+        sql = fetch_policy.dead_links_sql([{"id": "00000000-0000-4000-8000-000000000001"}], cleanup)
+        sql.encode("ascii")
+        last = sql.rstrip().rsplit("commit;", 1)[1]
+        self.assertEqual(last.count("select\n"), 1)
+        for column in ("old_cleanup_functions_left", "brookings_non_literature_left",
+                       "international_rows_still_policy", "dead_links_left"):
+            self.assertIn(column, last)
+        # 没有死链时就是原迁移的检查
+        self.assertNotIn("dead_links_left", fetch_policy.dead_links_sql([], cleanup))
+
+
 class SourceHealthReportTests(unittest.TestCase):
     @staticmethod
     def report(source, error=None, candidates=0):
