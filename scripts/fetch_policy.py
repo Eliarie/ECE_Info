@@ -866,8 +866,16 @@ def collect_sources(local_sites_only: bool = False):
     return sources
 
 
+def local_site_names() -> set[str]:
+    return {name for name, _fetch in local_site_sources()}
+
+
 def print_report(reports: list[dict], dry_run: bool) -> None:
     in_actions = os.environ.get("GITHUB_ACTIONS") == "true"
+    # 省市教育部门在 GitHub 服务器（境外）上连不上是常态，由国内电脑上的定时任务补抓；
+    # 这类失败合成一条 notice，warning 只留给国家级/国际来源，真正的故障才不会被淹没。
+    local_names = local_site_names() if in_actions else set()
+    expected_failures = []
     print("\n=== 来源健康报告 ===")
     print(f"{'来源':<28}{'候选':>6}{'相关':>6}{'新增':>6}{'死链':>6}  状态")
     for r in reports:
@@ -878,8 +886,13 @@ def print_report(reports: list[dict], dry_run: bool) -> None:
         else:
             status = "正常"
         print(f"{r['source']:<28}{r['candidates']:>6}{r['relevant']:>6}{r['new']:>6}{len(r['dead_links']):>6}  {status}")
-        if in_actions and (r["error"] or r["candidates"] == 0):
+        if in_actions and r["error"] and r["source"] in local_names:
+            expected_failures.append(r["source"])
+        elif in_actions and (r["error"] or r["candidates"] == 0):
             print(f"::warning title=网站来源异常::{r['source']}：{status}")
+    if expected_failures:
+        print(f"::notice title=境外不可达的省市来源::{len(expected_failures)} 个由本机定时任务补抓："
+              + "、".join(expected_failures))
     total_new = sum(r["new"] for r in reports)
     reachable = sum(1 for r in reports if not r["error"] and r["candidates"])
     print(f"\n可用来源 {reachable}/{len(reports)}；新增 {total_new} 条" + ("（演练，未写库）" if dry_run else ""))
@@ -889,20 +902,26 @@ def print_report(reports: list[dict], dry_run: bool) -> None:
             print(f"      摘要：{(item['abstract'] or '（无）')[:90]}")
 
 
-def enrich_existing(dry_run: bool) -> None:
-    """给库里网站来源（无 DOI）的旧条目补日期和摘要，替换误存的作者名摘要。只补不删。"""
+def load_website_rows(columns: str) -> list[dict]:
+    """库里所有网站来源条目（政策/实践、无 DOI），分页取全。"""
     rows, offset = [], 0
     while True:
         batch = (
             get_supabase().table("articles")
-            .select("id,title_original,abstract_original,abstract_zh,source_name,source_url,region,published_at,doi")
+            .select(columns)
             .in_("module", ["policy", "research_practice"]).is_("doi", "null")
             .range(offset, offset + 999).execute().data or []
         )
         rows += batch
         if len(batch) < 1000:
-            break
+            return rows
         offset += 1000
+
+
+def enrich_existing(dry_run: bool) -> None:
+    """给库里网站来源（无 DOI）的旧条目补日期和摘要，替换误存的作者名摘要。只补不删。"""
+    rows = load_website_rows(
+        "id,title_original,abstract_original,abstract_zh,source_name,source_url,region,published_at,doi")
     def misattributed(r):
         return r["region"] == "domestic" and source_for_url(r["source_url"], r["source_name"]) != r["source_name"]
 
@@ -953,6 +972,87 @@ def enrich_existing(dry_run: bool) -> None:
     print(f"补全 {updated} 条；死链 {len(dead)} 条（未删除，需人工确认）")
     for url in dead:
         print(f"  死链：{url}")
+
+
+# 只有服务器明确说「没有这个页面」才算死链；403/412/超时/证书错误多半是对方拦境外或反爬，
+# 换个网络就能打开，绝不能当死链删。很多政务站把失效页面跳转到 404/error 页并返回 200，也算死链。
+DEAD_STATUSES = {404, 410}
+ERROR_PAGE_PATH = re.compile(r"/(404|error|notfound|not-found)(\.s?html?)?/?$", re.I)
+CLEANUP_SQL_PATH = Path(__file__).resolve().parent.parent / "supabase" / "migrations" / "20261202090000_clean_website_entries.sql"
+
+
+def link_state(url: str) -> str:
+    """'dead'、'ok' 或 'unknown'（网络错误、被拦截等，不下结论）。"""
+    try:
+        resp = safe_get(url, headers=HEADERS, timeout=15, allow_redirects=True)
+    except Exception:
+        return "unknown"
+    if resp.status_code in DEAD_STATUSES:
+        return "dead"
+    if resp.status_code < 400:
+        final_path = urlparse(resp.url).path
+        if ERROR_PAGE_PATH.search(final_path) and not ERROR_PAGE_PATH.search(urlparse(url).path):
+            return "dead"
+        return "ok"
+    return "unknown"
+
+
+def confirmed_dead(url: str, attempts: int = 2, pause: float = 3.0) -> bool:
+    """连续 attempts 次都判定为死链才算，避免对方临时故障误删。"""
+    for attempt in range(attempts):
+        if link_state(url) != "dead":
+            return False
+        if attempt + 1 < attempts:
+            time.sleep(pause)
+    return True
+
+
+def dead_links_sql(dead_rows: list[dict], cleanup_sql: str = "") -> str:
+    """给 Supabase SQL Editor 用的一整段 SQL：纯 ASCII，先跑数据清理迁移，再按 id 删死链
+    （限定只删网站来源）。编辑器只显示最后一条查询的结果，所以所有检查合成最后一条 select，应全是 0。"""
+    body, checks = "", []
+    if cleanup_sql:
+        body, check = cleanup_sql.split("\ncommit;\n", 1)
+        body += "\ncommit;\n"
+        checks.append(check.strip().removeprefix("select").strip().rstrip(";"))
+    if dead_rows:
+        ids = ", ".join(f"'{row['id']}'::uuid" for row in dead_rows)
+        body += (
+            "\n-- Delete website entries whose pages are gone (404/410 or redirected to an error page,\n"
+            "-- confirmed twice from a mainland China network). Bookmarks of these rows cascade away.\n"
+            "begin;\n"
+            "delete from public.articles\n"
+            "where doi is null and module in ('policy', 'research_practice')\n"
+            f"  and id in ({ids});\n"
+            "commit;\n"
+        )
+        checks.append(f"(select count(*) from public.articles where id in ({ids})) as dead_links_left")
+    if not checks:
+        return body
+    return body + "\nselect\n    " + ",\n    ".join(checks) + ";\n"
+
+
+def find_dead_links(output: str | None) -> list[dict]:
+    """在国内网络上检查库里所有网站来源链接，输出一份可直接粘进 SQL Editor 的清理 SQL。"""
+    rows = load_website_rows("id,title_original,source_name,source_url,module")
+    print(f"检查 {len(rows)} 条网站来源链接（只有 404/410 或跳到错误页、且连续两次如此才算死链）")
+    dead = []
+    for i, row in enumerate(rows, 1):
+        if confirmed_dead(row["source_url"]):
+            dead.append(row)
+            print(f"  死链 [{row['source_name']}] {row['title_original'][:40]}\n      {row['source_url']}")
+        if i % 50 == 0:
+            print(f"  …已查 {i}/{len(rows)}")
+        time.sleep(DETAIL_SLEEP_SECONDS)
+    print(f"死链 {len(dead)} 条")
+    cleanup = CLEANUP_SQL_PATH.read_text(encoding="utf-8") if CLEANUP_SQL_PATH.exists() else ""
+    sql = dead_links_sql(dead, cleanup)
+    if output:
+        Path(output).write_text(sql, encoding="utf-8")
+        print(f"\n清理 SQL 已写入 {output}，整段粘到 Supabase SQL Editor 运行；最后的检查结果应全是 0。")
+    else:
+        print("\n" + sql)
+    return dead
 
 
 def ensure_articles_table() -> bool:
@@ -1013,8 +1113,12 @@ if __name__ == "__main__":
     parser.add_argument("--local-sites", action="store_true",
                         help="只跑省级/城市教育主管部门（供国内电脑上的定时任务使用）")
     parser.add_argument("--enrich-existing", action="store_true", help="补全库里缺日期/摘要的旧条目")
+    parser.add_argument("--find-dead-links", metavar="SQL_FILE", nargs="?", const="",
+                        help="检查库里网站来源链接，生成删除死链的 SQL（需在国内网络运行）")
     args = parser.parse_args()
-    if args.enrich_existing:
+    if args.find_dead_links is not None:
+        find_dead_links(args.find_dead_links or None)
+    elif args.enrich_existing:
         enrich_existing(dry_run=args.dry_run)
     else:
         run(dry_run=args.dry_run, report_path=args.report, only=args.only, local_sites_only=args.local_sites)

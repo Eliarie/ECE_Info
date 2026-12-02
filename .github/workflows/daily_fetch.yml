@@ -67,6 +67,7 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          PYTHONUNBUFFERED: "1"  # 日志按真实时间输出，便于看每个来源耗时
         run: python scripts/fetch_policy.py
 
       - name: 翻译新文章

@@ -10,3 +10,4 @@ web/out/
 *.tsbuildinfo
 __pycache__/
 .cache/
+.claude/settings.local.json

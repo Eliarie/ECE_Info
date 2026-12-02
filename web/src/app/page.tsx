@@ -13,12 +13,15 @@ import { useSitePreferences } from '@/components/SitePreferences'
 import { UI_TEXT } from '@/lib/i18n'
 import { useBookmarks } from '@/lib/useBookmarks'
 import { isFresh, loadCached, peekCached } from '@/lib/queryCache'
+import { readPersisted, writePersisted } from '@/lib/persistedCache'
+import { isLocalDesignPreview } from '@/lib/previewIsolation'
 import { condenseAbstract } from '@/lib/condenseAbstract'
 import { prefetchDefaultSection } from '@/lib/sectionList'
 import type { Article, DigestHighlight, DisplayLanguage, WeeklyDigest } from '@/lib/types'
 
 const hasSupabaseEnv = Boolean(supabase)
 const WEEKLY_FRESH_MS = 5 * 60 * 1000
+const WEEKLY_PERSIST_VERSION = 1
 
 type LinkableArticle = Pick<Article, 'id' | 'source_url'>
 
@@ -169,8 +172,12 @@ function WeeklyPage() {
     const load = async () => {
       // 免费/会员看到的内容不同，缓存按账号区分
       const { data: { session } } = await client.auth.getSession()
-      const key = `weekly:${session?.user?.id ?? 'anon'}`
+      const owner = session?.user?.id ?? 'anon'
+      const key = `weekly:${owner}`
+      // 本次浏览内存里没有，就先用本机上次存的（同一账号才有），后台照常刷新
+      const persist = !isLocalDesignPreview()
       const cached = peekCached<WeeklyBundle>(key)
+        ?? (persist ? readPersisted<WeeklyBundle>('weekly', owner, WEEKLY_PERSIST_VERSION) : undefined)
       if (cached && !cancelled) { apply(cached); setLoading(false) }
       else setLoading(true)
       setLoadFailed(false)
@@ -183,6 +190,7 @@ function WeeklyPage() {
         })
         if (cancelled) return
         apply(bundle)
+        if (persist) writePersisted('weekly', owner, WEEKLY_PERSIST_VERSION, bundle)
       } catch { if (!cancelled && !cached) setLoadFailed(true) }
       finally {
         if (!cancelled) setLoading(false)
