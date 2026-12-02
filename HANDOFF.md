@@ -4,7 +4,7 @@
 
 用户：「还有什么需要优化的，你优化一下」。全部测试（51 前端、5 组 SQL、8 组 Python）、类型检查、next build 均通过；近一周 Actions 全部成功。本轮改动：
 
-- **安全**：`.claude/settings.local.json` 已在 .gitignore 里，但 10-22 起被提交进了**公开仓库**，里面有 DeepSeek API key（还有 Supabase anon key 和邮箱）。已从 Git 跟踪中移除（本地文件保留）；但历史提交里仍可见，**必须由用户到 DeepSeek 后台作废并重新生成 key**，再更新 GitHub Secret `DEEPSEEK_API_KEY`、Vercel 环境变量和本机 `.env`。注意：其他电脑 pull 这次提交时，git 会删掉那台机器上的 `.claude/settings.local.json`（只是 Claude Code 的本地权限设置，丢了会重新询问）。
+- **安全**：`.claude/settings.local.json`（Claude Code 本地权限设置）10-22 起被提交进了**公开仓库**，里面有 DeepSeek API key（还有 Supabase anon key 和邮箱）。已从 Git 跟踪中移除并加入 .gitignore（本地文件保留）；但历史提交里仍可见，**必须由用户到 DeepSeek 后台作废并重新生成 key**，再更新 GitHub Secret `DEEPSEEK_API_KEY`、Vercel 环境变量和本机 `.env`。注意：其他电脑 pull 这次提交时，git 会删掉那台机器上的 `.claude/settings.local.json`（只是 Claude Code 的本地权限设置，丢了会重新询问）。
 - **依赖**：`ws` 8.22.0 → 8.23.1（高危 DoS，supabase-js 间接依赖），只改锁文件这一项；`npm audit` 0 个漏洞。
 - **CI**：「功能与付款回归」补上原来漏跑的 5 组测试：`test_topic_tracking_sql.cjs`、`test_journal_sources.py`、`test_topic_taxonomy.py`、`test_translation_retention.py`、`test_document_translation.py`（后者需 python-docx，已加到安装）。
 - **每日抓取日志**：GitHub 服务器上约 24 个省市教育部门连不上（403/412/超时，本机 19:00 任务补抓），以前每天 24 条 warning，真正的故障会被淹没。现在 Actions 里省市来源的连接失败合成一条 notice；国家级/国际来源失败、以及能连上但 0 条候选（页面改版）仍然 warning。政策抓取一步设 `PYTHONUNBUFFERED=1`，日志时间戳是真实的（以前整步 6.5 分钟的输出都挤在同一秒）。`test_policy_scrapers.py` 31 项。
