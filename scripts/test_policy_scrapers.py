@@ -142,6 +142,45 @@ class LocalSitesSelectionTests(unittest.TestCase):
         self.assertIn("山西省教育厅", names)
 
 
+class SourceHealthReportTests(unittest.TestCase):
+    @staticmethod
+    def report(source, error=None, candidates=0):
+        return {"source": source, "candidates": candidates, "relevant": 0, "new": 0,
+                "dead_links": [], "items": [], "error": error}
+
+    def run_report(self):
+        import contextlib
+        import io
+
+        reports = [
+            self.report("山西省教育厅", error="ConnectionError: refused"),
+            self.report("苏州市教育局", error="HTTPError: 404"),
+            self.report("江苏省教育厅", candidates=0),
+            self.report("教育部", error="ReadTimeout"),
+            self.report("Brookings Institution", candidates=12),
+        ]
+        out = io.StringIO()
+        with mock.patch.dict("os.environ", {"GITHUB_ACTIONS": "true"}), contextlib.redirect_stdout(out):
+            fetch_policy.print_report(reports, dry_run=True)
+        return out.getvalue().splitlines()
+
+    def test_expected_local_site_failures_become_one_notice(self):
+        lines = self.run_report()
+        warnings = [line for line in lines if line.startswith("::warning")]
+        notices = [line for line in lines if line.startswith("::notice")]
+        self.assertEqual(len(notices), 1)
+        self.assertIn("山西省教育厅", notices[0])
+        self.assertIn("苏州市教育局", notices[0])
+        self.assertFalse(any("山西省教育厅" in w or "苏州市教育局" in w for w in warnings))
+
+    def test_national_failures_and_empty_local_pages_still_warn(self):
+        warnings = [line for line in self.run_report() if line.startswith("::warning")]
+        self.assertTrue(any("教育部" in w for w in warnings))
+        # 能连上但 0 条候选说明页面改版，境内外都一样，仍要提醒
+        self.assertTrue(any("江苏省教育厅" in w for w in warnings))
+        self.assertFalse(any("Brookings" in w for w in warnings))
+
+
 class ProvincialSourceCoverageTests(unittest.TestCase):
     def test_all_provincial_level_regions_are_configured(self):
         expected = {

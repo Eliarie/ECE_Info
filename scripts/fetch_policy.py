@@ -866,8 +866,16 @@ def collect_sources(local_sites_only: bool = False):
     return sources
 
 
+def local_site_names() -> set[str]:
+    return {name for name, _fetch in local_site_sources()}
+
+
 def print_report(reports: list[dict], dry_run: bool) -> None:
     in_actions = os.environ.get("GITHUB_ACTIONS") == "true"
+    # 省市教育部门在 GitHub 服务器（境外）上连不上是常态，由国内电脑上的定时任务补抓；
+    # 这类失败合成一条 notice，warning 只留给国家级/国际来源，真正的故障才不会被淹没。
+    local_names = local_site_names() if in_actions else set()
+    expected_failures = []
     print("\n=== 来源健康报告 ===")
     print(f"{'来源':<28}{'候选':>6}{'相关':>6}{'新增':>6}{'死链':>6}  状态")
     for r in reports:
@@ -878,8 +886,13 @@ def print_report(reports: list[dict], dry_run: bool) -> None:
         else:
             status = "正常"
         print(f"{r['source']:<28}{r['candidates']:>6}{r['relevant']:>6}{r['new']:>6}{len(r['dead_links']):>6}  {status}")
-        if in_actions and (r["error"] or r["candidates"] == 0):
+        if in_actions and r["error"] and r["source"] in local_names:
+            expected_failures.append(r["source"])
+        elif in_actions and (r["error"] or r["candidates"] == 0):
             print(f"::warning title=网站来源异常::{r['source']}：{status}")
+    if expected_failures:
+        print(f"::notice title=境外不可达的省市来源::{len(expected_failures)} 个由本机定时任务补抓："
+              + "、".join(expected_failures))
     total_new = sum(r["new"] for r in reports)
     reachable = sum(1 for r in reports if not r["error"] and r["candidates"])
     print(f"\n可用来源 {reachable}/{len(reports)}；新增 {total_new} 条" + ("（演练，未写库）" if dry_run else ""))
