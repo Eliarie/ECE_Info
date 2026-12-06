@@ -1,8 +1,18 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { isLocalDesignPreview } from './previewIsolation'
-import type { WeeklyDigest } from './types'
+import type { Article, WeeklyDigest } from './types'
 
 export type ReadableDigest = WeeklyDigest & { access: 'full' | 'preview' }
+
+// Keep the digest's reference numbers aligned with the article cards.
+export async function readWeeklyArticles(client: SupabaseClient, digest: ReadableDigest): Promise<Article[]> {
+  const ids = digest.article_ids
+  if (ids.length === 0) return []
+  const { data, error } = await client.from('articles').select('*').in('id', ids)
+  if (error) throw new Error('Digest sources unavailable')
+  const order = new Map(ids.map((id, index) => [id, index]))
+  return ((data ?? []) as Article[]).sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0))
+}
 
 function isMissingRpc(error: { code?: string } | null) { return error?.code === 'PGRST202' }
 

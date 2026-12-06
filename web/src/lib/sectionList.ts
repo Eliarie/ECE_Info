@@ -1,5 +1,7 @@
 import { publicBrowserClient as supabase } from './browserClient'
 import { loadCached, prefetchCached } from './queryCache'
+import { readPublicSnapshot } from './publicReading'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Article, Module, Region } from './types'
 
 // 「全部文章」各栏目的首屏数据：最近 INITIAL_LOAD 篇 + 栏目配置的来源。
@@ -11,18 +13,25 @@ export type SectionList = { articles: Article[]; sources: string[] }
 export const sectionCacheKey = (module: Module, region: Region) => `articles:${module}:${region}`
 export const sectionPreviewKey = (module: Module, region: Region) => `${sectionCacheKey(module, region)}:preview`
 
-function sectionArticles(module: Module, region: Region) {
-  return supabase!.from('articles').select('*')
+function sectionArticles(client: SupabaseClient, module: Module, region: Region) {
+  return client.from('articles').select('*')
     .eq('module', module).eq('region', region)
     .order('published_at', { ascending: false, nullsFirst: false })
     .order('id')
 }
 
-async function fetchSectionPreview(module: Module, region: Region): Promise<Article[]> {
-  if (!supabase) return []
-  const { data, error } = await sectionArticles(module, region).limit(FIRST_ARTICLE_BATCH)
+export async function readSectionPreview(client: SupabaseClient, module: Module, region: Region): Promise<Article[]> {
+  const { data, error } = await sectionArticles(client, module, region).limit(FIRST_ARTICLE_BATCH)
   if (error) throw error
   return data ?? []
+}
+
+async function fetchSectionPreview(module: Module, region: Region): Promise<Article[]> {
+  if (module === 'research_frontier' && region === 'international') {
+    const snapshot = await readPublicSnapshot<Article[]>('articles')
+    if (Array.isArray(snapshot)) return snapshot
+  }
+  return supabase ? readSectionPreview(supabase, module, region) : []
 }
 
 export function loadSectionPreview(module: Module, region: Region): Promise<Article[]> {
@@ -33,7 +42,7 @@ export function loadSectionList(module: Module, region: Region): Promise<Section
   return loadCached(sectionCacheKey(module, region), async () => {
     if (!supabase) return { articles: [], sources: [] }
     const [articleResult, sourceResult] = await Promise.all([
-      sectionArticles(module, region).limit(INITIAL_LOAD),
+      sectionArticles(supabase, module, region).limit(INITIAL_LOAD),
       supabase.from('sources').select('name')
         .eq('module', module).eq('region', region).eq('is_active', true)
         .order('name'),

@@ -9,7 +9,8 @@ import { useAccount } from '@/components/AccountProvider'
 import LandingPreference from '@/components/LandingPreference'
 import { usePlanPreview } from '@/components/PlanPreviewProvider'
 import { hasWeeklyAccess } from '@/lib/planExperience'
-import { readWeeklyDigest, readWeeklyIssues, type ReadableDigest } from '@/lib/weeklyAccess'
+import { readWeeklyArticles, readWeeklyDigest, readWeeklyIssues, type ReadableDigest } from '@/lib/weeklyAccess'
+import { readPublicSnapshot } from '@/lib/publicReading'
 import { useSitePreferences } from '@/components/SitePreferences'
 import { UI_TEXT } from '@/lib/i18n'
 import { useBookmarks } from '@/lib/useBookmarks'
@@ -18,7 +19,7 @@ import { readPersisted, writePersisted } from '@/lib/persistedCache'
 import { isLocalDesignPreview } from '@/lib/previewIsolation'
 import { condenseAbstract } from '@/lib/condenseAbstract'
 import { prefetchDefaultSection } from '@/lib/sectionList'
-import type { Article, DigestHighlight, DisplayLanguage, WeeklyDigest } from '@/lib/types'
+import type { Article, DigestHighlight, DisplayLanguage } from '@/lib/types'
 
 const hasSupabaseEnv = Boolean(supabase)
 const WEEKLY_FRESH_MS = 5 * 60 * 1000
@@ -42,17 +43,23 @@ const weekEndOf = (weekStart: string) => {
   return date.toISOString().slice(0, 10)
 }
 
-// 按 article_ids 的顺序取回该期论文，编号 1..N 才能和概览里的 [短语](编号) 对上
-const fetchDigestArticles = async (client: NonNullable<typeof supabase>, row: WeeklyDigest): Promise<Article[]> => {
-  const ids = Array.isArray(row.article_ids) ? row.article_ids : []
-  if (ids.length === 0) return []
-  const { data, error } = await client.from('articles').select('*').in('id', ids)
-  if (error) {
-    console.error('digest articles query error:', error)
-    throw new Error('Digest sources unavailable')
+type WeeklySnapshot = { latest: ReadableDigest | null; list: Article[] }
+type WeeklyBundle = WeeklySnapshot & { issueList: Awaited<ReturnType<typeof readWeeklyIssues>> }
+
+async function loadWeeklyBundle(client: NonNullable<typeof supabase>, usePublicSnapshot: boolean): Promise<WeeklyBundle> {
+  if (usePublicSnapshot) {
+    const snapshot = await readPublicSnapshot<WeeklySnapshot>('weekly')
+    if (snapshot && Array.isArray(snapshot.list) && (snapshot.latest === null || snapshot.latest?.access === 'preview')) {
+      return { ...snapshot, issueList: { weeks: snapshot.latest ? [snapshot.latest.week_start] : [], access: 'preview' } }
+    }
   }
-  const order = new Map(ids.map((id, i) => [id, i]))
-  return ((data ?? []) as Article[]).sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0))
+  const latest = await readWeeklyDigest(client)
+  const [list, issueList] = await Promise.all([
+    latest ? readWeeklyArticles(client, latest) : [],
+    latest?.access === 'full' ? readWeeklyIssues(client).catch(() => ({ weeks: [latest.week_start], access: latest.access }))
+      : { weeks: latest ? [latest.week_start] : [], access: 'preview' as const },
+  ])
+  return { latest, issueList, list }
 }
 
 const toParagraphs = (value: string | null | undefined) =>
@@ -163,7 +170,6 @@ function WeeklyPage() {
   useEffect(() => {
     if (!client) { setLoading(false); return }
     let cancelled = false
-    type WeeklyBundle = { latest: ReadableDigest | null; issueList: Awaited<ReturnType<typeof readWeeklyIssues>>; list: Article[] }
     const apply = ({ latest, issueList, list }: WeeklyBundle) => {
       digestCacheRef.current.clear()
       if (latest) {
@@ -186,21 +192,30 @@ function WeeklyPage() {
       setLoadFailed(false)
       const refreshAccess = hasMemberAccess && cached?.latest?.access !== 'full'
       if (cached && (isFresh(key, WEEKLY_FRESH_MS) || isFresh(memberKey, WEEKLY_FRESH_MS)) && loadAttempt === 0 && !refreshAccess) return
+      let accountLoaded = false
+      let publicVisible = false
+      if (!cached && owner !== 'anon' && publicBrowserClient) {
+        const publicClient = publicBrowserClient
+        const publicBundle = peekCached<WeeklyBundle>('weekly:anon')
+          ?? (persist ? readPersisted<WeeklyBundle>('weekly', 'anon', WEEKLY_PERSIST_VERSION) : undefined)
+        const showPublic = (bundle: WeeklyBundle) => {
+          if (cancelled || accountLoaded || bundle.latest?.access !== 'preview') return
+          publicVisible = true
+          apply(bundle)
+          setLoading(false)
+          setLoadFailed(false)
+        }
+        if (publicBundle) showPublic(publicBundle)
+        else void loadCached('weekly:anon', () => loadWeeklyBundle(publicClient, true)).then(showPublic).catch(() => undefined)
+      }
       try {
         // If trial initialization just finished, bypass any earlier preview request.
-        const bundle = await loadCached<WeeklyBundle>(refreshAccess ? memberKey : key, async () => {
-          const latest = await readWeeklyDigest(client)
-          const [list, issueList] = await Promise.all([
-            latest ? fetchDigestArticles(client, latest) : [],
-            latest?.access === 'full' ? readWeeklyIssues(client).catch(() => ({ weeks: [latest.week_start], access: latest.access }))
-              : { weeks: latest ? [latest.week_start] : [], access: 'preview' as const },
-          ])
-          return { latest, issueList, list }
-        })
+        const bundle = await loadCached<WeeklyBundle>(refreshAccess ? memberKey : key, () => loadWeeklyBundle(client, owner === 'anon'))
         if (cancelled) return
+        accountLoaded = true
         apply(bundle)
         if (persist) writePersisted('weekly', owner, WEEKLY_PERSIST_VERSION, bundle)
-      } catch { if (!cancelled && !cached) setLoadFailed(true) }
+      } catch { if (!cancelled && !cached && !publicVisible) setLoadFailed(true) }
       finally {
         if (!cancelled) setLoading(false)
         prefetchDefaultSection()
@@ -226,7 +241,7 @@ function WeeklyPage() {
     setPendingWeek(week)
     try {
       const row = await readWeeklyDigest(client, week)
-      const list = row ? await fetchDigestArticles(client, row) : []
+      const list = row ? await readWeeklyArticles(client, row) : []
       if (requestId !== weekRequestRef.current) return
       if (!row) { setWeekLoadFailed(true); return }
       digestCacheRef.current.set(week, { digest: row, articles: list })
