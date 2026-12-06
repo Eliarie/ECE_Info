@@ -5,6 +5,7 @@ import { browserClient as supabase } from '@/lib/browserClient'
 import ArticleCard from '@/components/ArticleCard'
 import Pagination from '@/components/Pagination'
 import SiteHeader from '@/components/SiteHeader'
+import { useAccount } from '@/components/AccountProvider'
 import { useSitePreferences } from '@/components/SitePreferences'
 import { getTopicLabel, UI_TEXT } from '@/lib/i18n'
 import { useBookmarks } from '@/lib/useBookmarks'
@@ -34,7 +35,8 @@ export default function FavoritesBrowser() {
   const { language } = useSitePreferences()
   const zh = language === 'zh'
   const text = UI_TEXT[language]
-  const { bookmarks, savedAt, toggleBookmark, removeBookmarks } = useBookmarks(supabase)
+  const { bookmarks, savedAt, toggleBookmark, removeBookmarks, syncReady } = useBookmarks(supabase)
+  const { syncError } = useAccount()
   const [articles, setArticles] = useState<Article[]>([])
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
@@ -165,7 +167,8 @@ export default function FavoritesBrowser() {
         </div>}
 
         <div className="favorites-list">
-          {loading ? <div className="favorites-empty">{text.loadingFavorites}</div>
+          {syncError ? <div className="favorites-empty" role="alert"><p>{zh ? '收藏暂时无法同步。' : 'Favorites sync is temporarily unavailable.'}</p><button type="button" className="favorites-text-button" onClick={() => window.location.reload()}>{text.retryFavorites}</button></div>
+            : !syncReady || loading ? <div className="favorites-empty">{text.loadingFavorites}</div>
             : failed ? <div role="alert" className="favorites-empty">
                 <p>{text.favoritesFailed}</p>
                 <button type="button" className="favorites-text-button" onClick={() => setAttempt((n) => n + 1)}>{text.retryFavorites}</button>

@@ -8,10 +8,11 @@ interface Props {
   article: Article
   bookmarked: boolean
   onToggleBookmark: (id: string) => void
+  bookmarkDisabled?: boolean
   language: DisplayLanguage
 }
 
-export default function ArticleCard({ article, bookmarked, onToggleBookmark, language }: Props) {
+export default function ArticleCard({ article, bookmarked, onToggleBookmark, bookmarkDisabled, language }: Props) {
   const [expanded, setExpanded] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const text = UI_TEXT[language]
@@ -47,6 +48,8 @@ export default function ArticleCard({ article, bookmarked, onToggleBookmark, lan
           </h3>
         </a>
         <button
+          type="button"
+          disabled={bookmarkDisabled}
           onClick={handleBookmark}
           aria-label={bookmarked ? text.removeBookmark : text.addBookmark}
           title={bookmarked ? text.removeBookmark : text.addBookmark}

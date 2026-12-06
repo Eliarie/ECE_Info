@@ -33,13 +33,15 @@ test('guest data imports once; offline removal wins; old links cannot override a
 })
 
 test('switching accounts preserves each pending queue and never merges account A into B', async () => {
-  const s = setup({ ece_data_owner: 'account-a', bookmark_device_id: namespace, bookmarks: '["only-a"]', bookmarks_pending: '{"only-a":true}', bookmarks_synced_device: namespace })
+  const s = setup({ ece_data_owner: 'account-a', bookmark_device_id: namespace, bookmarks: '["only-a"]', bookmarks_pending: '{"only-a":true}', bookmarks_saved_at: '{"only-a":"2026-12-06"}', bookmarks_synced_device: namespace })
   await s.prepare(client, { id: 'account-b' })
   assert.equal(s.data.has('bookmarks'), false)
+  assert.equal(s.data.has('bookmarks_saved_at'), false)
   s.data.set('bookmarks', '["only-b"]')
   await s.prepare(client, account)
   assert.deepEqual(JSON.parse(s.data.get('bookmarks')), ['only-a'])
   assert.deepEqual(JSON.parse(s.data.get('bookmarks_pending')), { 'only-a': true })
+  assert.deepEqual(JSON.parse(s.data.get('bookmarks_saved_at')), { 'only-a': '2026-12-06' })
 })
 
 test('returning to an account imports new guest changes without marking old cache for re-upload', async () => {

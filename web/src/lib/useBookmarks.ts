@@ -4,6 +4,7 @@ import { isLocalDesignPreview, syncStorage } from './previewIsolation'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { useAccount } from '@/components/AccountProvider'
 
 const BOOKMARK_DEVICE_KEY = 'bookmark_device_id'
 const BOOKMARK_STORAGE_KEY = 'bookmarks'
@@ -73,6 +74,7 @@ export const getBookmarkDeviceId = () => {
 // 同步码对齐过之后以云端为准，这样在一台设备取消的收藏，另一台设备打开时也会消失；
 // 只有第一次同步（含刚扫码加入）时，才把本机原有的收藏并进去。
 export function useBookmarks(sourceClient: SupabaseClient | null) {
+  const { syncReady } = useAccount()
   const client = isLocalDesignPreview() ? null : sourceClient
   const [bookmarks, setBookmarks] = useState<Set<string>>(new Set())
   const [savedAt, setSavedAt] = useState<Record<string, string>>({})
@@ -112,6 +114,7 @@ export function useBookmarks(sourceClient: SupabaseClient | null) {
   }, [client])
 
   useEffect(() => {
+    if (!syncReady) return
     const localIds = readJson<string[]>(BOOKMARK_STORAGE_KEY, [])
     applyBookmarks(new Set(localIds))
     applySavedAt(readJson<Record<string, string>>(BOOKMARK_SAVED_AT_KEY, {}))
@@ -175,9 +178,10 @@ export function useBookmarks(sourceClient: SupabaseClient | null) {
     }
     void synchronizeBookmarks()
     return () => { cancelled = true }
-  }, [client, applyBookmarks, applySavedAt, pushChange])
+  }, [syncReady, client, applyBookmarks, applySavedAt, pushChange])
 
   const toggleBookmark = useCallback((id: string) => {
+    if (!syncReady) return
     const next = new Set(bookmarksRef.current)
     const shouldSave = !next.has(id)
     if (shouldSave) next.add(id)
@@ -193,11 +197,11 @@ export function useBookmarks(sourceClient: SupabaseClient | null) {
     writeJson(BOOKMARK_PENDING_KEY, pending)
     const deviceId = deviceIdRef.current
     if (deviceId) void pushChange(deviceId, id, shouldSave)
-  }, [applyBookmarks, applySavedAt, pushChange])
+  }, [syncReady, applyBookmarks, applySavedAt, pushChange])
 
   // 批量取消收藏：本地立即生效；云端一次请求，失败的留在待补传里下次自动重试
   const removeBookmarks = useCallback(async (ids: string[]) => {
-    if (ids.length === 0) return
+    if (!syncReady || ids.length === 0) return
     const next = new Set(bookmarksRef.current)
     const times = { ...savedAtRef.current }
     const pending = readJson<PendingChanges>(BOOKMARK_PENDING_KEY, {})
@@ -220,7 +224,7 @@ export function useBookmarks(sourceClient: SupabaseClient | null) {
         console.error('Supabase bookmark batch remove error:', error)
       }
     }
-  }, [client, applyBookmarks, applySavedAt, pushChange])
+  }, [syncReady, client, applyBookmarks, applySavedAt, pushChange])
 
-  return { bookmarks, savedAt, toggleBookmark, removeBookmarks }
+  return { bookmarks, savedAt, toggleBookmark, removeBookmarks, syncReady }
 }

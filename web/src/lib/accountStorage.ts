@@ -4,7 +4,7 @@ import type { InterestEntry, InterestDigest } from './useInterestDigests'
 
 const OWNER_KEY = 'ece_data_owner'
 const KEYS = [
-  'bookmark_device_id', 'bookmarks', 'bookmarks_pending', 'bookmarks_synced_device',
+  'bookmark_device_id', 'bookmarks', 'bookmarks_pending', 'bookmarks_saved_at', 'bookmarks_synced_device',
   'digest_interests', 'digest_interest', 'digest_interest_cache', 'digest_interests_synced_device',
   'research_topics', 'research_topics_synced_device',
 ] as const
@@ -57,6 +57,10 @@ export async function prepareAccountStorage(client: SupabaseClient, user: User |
       localStorage.setItem('bookmarks', JSON.stringify(Array.from(new Set([
         ...parse<string[]>(saved.bookmarks, []), ...parse<string[]>(snapshot.bookmarks, []),
       ]))))
+      localStorage.setItem('bookmarks_saved_at', JSON.stringify({
+        ...parse<Record<string, string>>(snapshot.bookmarks_saved_at, {}),
+        ...parse<Record<string, string>>(saved.bookmarks_saved_at, {}),
+      }))
       localStorage.setItem('bookmarks_synced_device', syncId!)
 
       const topics = new Map(parse<ResearchEntry[]>(saved.research_topics, []).map((entry) => [entry.topic, entry]))

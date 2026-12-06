@@ -2,8 +2,8 @@
 
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { isFresh, loadCached, peekCached } from '@/lib/queryCache'
-import { INITIAL_LOAD, loadSectionList, SECTION_FRESH_MS, sectionCacheKey, type SectionList } from '@/lib/sectionList'
-import { browserClient as supabase } from '@/lib/browserClient'
+import { INITIAL_LOAD, loadSectionList, loadSectionPreview, SECTION_FRESH_MS, sectionCacheKey, sectionPreviewKey, type SectionList } from '@/lib/sectionList'
+import { browserClient, publicBrowserClient as supabase } from '@/lib/browserClient'
 import TabBar from '@/components/TabBar'
 import ArticleCard from '@/components/ArticleCard'
 import Pagination from '@/components/Pagination'
@@ -115,6 +115,8 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
   const [module, setModule] = useState<Module>('research_frontier')
   const [region, setRegion] = useState<Region>('international')
   const [articles, setArticles] = useState<Article[]>([])
+  const [showingPreview, setShowingPreview] = useState(false)
+  const [restFailed, setRestFailed] = useState(false)
   // 整个栏目每篇的来源和主题（很小），用来算准确的数量；null = 还没取到，先按已载入的算
   const [articleMeta, setArticleMeta] = useState<ArticleMeta[] | null>(null)
   const [scoped, setScoped] = useState<{ key: string; list: Article[]; error?: boolean } | null>(null)
@@ -140,7 +142,7 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
   const text = UI_TEXT[displayLanguage]
   const sourceDropdownRef = useRef<HTMLDivElement | null>(null)
   const resultsTopRef = useRef<HTMLDivElement | null>(null)
-  const { bookmarks, toggleBookmark } = useBookmarks(supabase)
+  const { bookmarks, toggleBookmark, syncReady } = useBookmarks(browserClient)
 
   useEffect(() => {
     if (!favorites && new URLSearchParams(window.location.search).get('favorites') === '1') {
@@ -158,6 +160,8 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
     let cancelled = false
     setLoading(!peekCached(sectionCacheKey(module, region)))
     setLoadError(false)
+    setRestFailed(false)
+    setShowingPreview(false)
     setSourceFilter('')
     setSourceDropdownOpen(false)
     setTopicsOpen(false)
@@ -165,6 +169,13 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
     setActiveTopic(null)
     const key = sectionCacheKey(module, region)
     const cached = peekCached<SectionList>(key)
+    const applyPreview = (rows: Article[]) => {
+      if (cancelled || rows.length === 0) return false
+      setArticles(sortArticles(rows, module, region))
+      setShowingPreview(true)
+      setLoading(false)
+      return true
+    }
     if (cached) {
       // 先显示上次的结果，后台刷新
       setConfiguredSources(cached.sources)
@@ -172,18 +183,30 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
       setLoading(false)
     }
     if (cached && isFresh(key, SECTION_FRESH_MS) && loadAttempt === 0) return () => { cancelled = true }
-    loadSectionList(module, region).then((list) => {
+    void (async () => {
+      let previewVisible = false
+      // Domestic policy is ordered by central/provincial grouping over the full batch.
+      if (!cached && !(module === 'policy' && region === 'domestic')) {
+        const first = peekCached<Article[]>(sectionPreviewKey(module, region))
+        previewVisible = applyPreview(first ?? await loadSectionPreview(module, region).catch(() => []))
+      }
       if (cancelled) return
-      setConfiguredSources(list.sources)
-      setArticles(sortArticles(list.articles, module, region))
-      setLoading(false)
-    }).catch(() => {
-      if (cancelled || cached) return
-      setLoadError(true)
-      setArticles([])
-      setConfiguredSources([])
-      setLoading(false)
-    })
+      try {
+        const list = await loadSectionList(module, region)
+        if (cancelled) return
+        setConfiguredSources(list.sources)
+        setArticles(sortArticles(list.articles, module, region))
+        setShowingPreview(false)
+        setLoading(false)
+      } catch {
+        if (cancelled || cached) return
+        if (previewVisible) { setRestFailed(true); return }
+        setLoadError(true)
+        setArticles([])
+        setConfiguredSources([])
+        setLoading(false)
+      }
+    })()
     return () => { cancelled = true }
   }, [module, region, loadAttempt, showFavorites])
 
@@ -226,7 +249,7 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
   const globalSearch = !showFavorites && searchScope === 'all' && searchTerms(search).length > 0
   // Every search queries the full library, including records older than the
   // initial 500 and all modules/regions unless the reader chooses current scope.
-  const partiallyLoaded = articles.length >= INITIAL_LOAD && (articleMeta === null || articleMeta.length > articles.length)
+  const partiallyLoaded = showingPreview || (articles.length >= INITIAL_LOAD && (articleMeta === null || articleMeta.length > articles.length))
   const scopeKey = !showFavorites && (terms.length > 0 || (partiallyLoaded && (sourceFilter || activeTopic)))
     ? JSON.stringify([module, region, sourceFilter, activeTopic, terms, searchScope, searchAttempt]) : null
 
@@ -733,11 +756,13 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
                     article={a}
                     bookmarked={bookmarks.has(a.id)}
                     onToggleBookmark={toggleBookmark}
+                    bookmarkDisabled={!syncReady}
                     language={displayLanguage}
                   />
                 ))
               )}
             </div>
+            {restFailed && !scopeKey && <button type="button" className="mt-4 rounded border px-4 py-2 text-sm" onClick={() => setLoadAttempt(value => value + 1)}>{displayLanguage === 'zh' ? '重新加载其余文章' : 'Retry remaining articles'}</button>}
 
             <Pagination
               page={page}

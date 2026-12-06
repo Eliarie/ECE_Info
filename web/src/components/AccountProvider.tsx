@@ -7,20 +7,20 @@ import { prepareAccountStorage } from '@/lib/accountStorage'
 import { capturePendingInvite, initializeAccountMembership, type MembershipSummary } from '@/lib/membershipClient'
 import { isLocalDesignPreview } from '@/lib/previewIsolation'
 
-const AccountContext = createContext<{ user: User | null; membership: MembershipSummary | null; recovery: boolean; finishRecovery: () => void }>({
-  user: null, membership: null, recovery: false, finishRecovery: () => {},
+const AccountContext = createContext<{ user: User | null; membership: MembershipSummary | null; syncReady: boolean; syncError: boolean; recovery: boolean; finishRecovery: () => void }>({
+  user: null, membership: null, syncReady: false, syncError: false, recovery: false, finishRecovery: () => {},
 })
 export const useAccount = () => useContext(AccountContext)
 
 export default function AccountProvider({ children }: { children: React.ReactNode }) {
-  const [ready, setReady] = useState(!browserClient)
+  const [syncReady, setSyncReady] = useState(!browserClient)
   const [user, setUser] = useState<User | null>(null)
   const [membership, setMembership] = useState<MembershipSummary | null>(null)
   const [recovery, setRecovery] = useState(false)
-  const [error, setError] = useState(false)
+  const [syncError, setSyncError] = useState(false)
 
   useEffect(() => {
-    if (isLocalDesignPreview()) { setReady(true); return }
+    if (isLocalDesignPreview()) { setSyncReady(true); return }
     try { capturePendingInvite(window.localStorage, window.location.search) } catch { /* Storage may be disabled. */ }
     const client = browserClient
     if (!client) return
@@ -40,31 +40,25 @@ export default function AccountProvider({ children }: { children: React.ReactNod
       try {
         const { data, error: authError } = await client.auth.getSession()
         if (authError) throw authError
-        await prepareAccountStorage(client, data.session?.user ?? null)
         if (cancelled) return
-        currentUserId = data.session?.user.id ?? null
+        const account = data.session?.user ?? null
+        currentUserId = account?.id ?? null
         initialized = true
-        // Resolve new-user trial eligibility before pages read weekly access.
-        // Membership downtime still leaves existing account data usable.
-        let summary: MembershipSummary | null = null
+        setUser(account)
+        // Reading and sign-in stay available while independent account services load.
         if (data.session?.user.email_confirmed_at) {
-          summary = await initializeAccountMembership(data.session.access_token, window.localStorage).catch(() => null)
+          void initializeAccountMembership(data.session.access_token, window.localStorage)
+            .then(summary => { if (!cancelled) setMembership(summary) })
+            .catch(() => undefined)
         }
-        if (cancelled) return
-        setMembership(summary)
-        setUser(data.session?.user ?? null)
-        setReady(true)
+        await prepareAccountStorage(client, account)
+        if (!cancelled) setSyncReady(true)
       } catch {
-        if (!cancelled) setError(true)
+        if (!cancelled) setSyncError(true)
       }
     })()
     return () => { cancelled = true; subscription.unsubscribe() }
   }, [])
 
-  if (!ready) return (
-    <div role="status" className="mx-auto max-w-md px-4 py-20 text-center text-sm text-gray-600">
-      {error ? <><p>账号暂时无法连接，请重试。原有数据仍保留在此浏览器。</p><button className="mt-4 rounded border px-4 py-2 focus-visible:ring-2" onClick={() => window.location.reload()}>重新连接</button></> : '正在恢复登录状态…'}
-    </div>
-  )
-  return <AccountContext.Provider value={{ user, membership, recovery, finishRecovery: () => setRecovery(false) }}>{children}</AccountContext.Provider>
+  return <AccountContext.Provider value={{ user, membership, syncReady, syncError, recovery, finishRecovery: () => setRecovery(false) }}>{children}</AccountContext.Provider>
 }

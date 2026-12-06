@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import Link from 'next/link'
-import { browserClient as supabase } from '@/lib/browserClient'
+import { browserClient as supabase, publicBrowserClient } from '@/lib/browserClient'
 import SiteHeader from '@/components/SiteHeader'
+import { useAccount } from '@/components/AccountProvider'
 import LandingPreference from '@/components/LandingPreference'
 import { usePlanPreview } from '@/components/PlanPreviewProvider'
 import { hasWeeklyAccess } from '@/lib/planExperience'
@@ -42,10 +43,10 @@ const weekEndOf = (weekStart: string) => {
 }
 
 // 按 article_ids 的顺序取回该期论文，编号 1..N 才能和概览里的 [短语](编号) 对上
-const fetchDigestArticles = async (row: WeeklyDigest): Promise<Article[]> => {
+const fetchDigestArticles = async (client: NonNullable<typeof supabase>, row: WeeklyDigest): Promise<Article[]> => {
   const ids = Array.isArray(row.article_ids) ? row.article_ids : []
-  if (!supabase || ids.length === 0) return []
-  const { data, error } = await supabase.from('articles').select('*').in('id', ids)
+  if (ids.length === 0) return []
+  const { data, error } = await client.from('articles').select('*').in('id', ids)
   if (error) {
     console.error('digest articles query error:', error)
     throw new Error('Digest sources unavailable')
@@ -128,6 +129,7 @@ export default function HomePage() {
 
 function WeeklyPage() {
   const { language: displayLanguage } = useSitePreferences()
+  const { user, membership } = useAccount()
   const preview = usePlanPreview()
   const [serverAccess, setServerAccess] = useState<'full' | 'preview'>('preview')
   const fullDigest = preview.enabled ? hasWeeklyAccess(preview.plan) : serverAccess === 'full'
@@ -145,7 +147,10 @@ function WeeklyPage() {
   const [loadFailed, setLoadFailed] = useState(false)
   const [loadAttempt, setLoadAttempt] = useState(0)
   const text = UI_TEXT[displayLanguage]
-  const { bookmarks, toggleBookmark } = useBookmarks(supabase)
+  const { bookmarks, toggleBookmark, syncReady } = useBookmarks(supabase)
+  const owner = user?.id ?? 'anon'
+  const client = user ? supabase : publicBrowserClient
+  const hasMemberAccess = Boolean(membership && hasWeeklyAccess(membership.plan))
 
   const [overviewCollapsed, setOverviewCollapsed] = useState(false)
   const [pendingJump, setPendingJump] = useState<string | null>(null)
@@ -156,8 +161,7 @@ function WeeklyPage() {
   }, [displayLanguage, text.brand])
 
   useEffect(() => {
-    if (!supabase) { setLoading(false); return }
-    const client = supabase
+    if (!client) { setLoading(false); return }
     let cancelled = false
     type WeeklyBundle = { latest: ReadableDigest | null; issueList: Awaited<ReturnType<typeof readWeeklyIssues>>; list: Article[] }
     const apply = ({ latest, issueList, list }: WeeklyBundle) => {
@@ -171,21 +175,26 @@ function WeeklyPage() {
     }
     const load = async () => {
       // 免费/会员看到的内容不同，缓存按账号区分
-      const { data: { session } } = await client.auth.getSession()
-      const owner = session?.user?.id ?? 'anon'
       const key = `weekly:${owner}`
+      const memberKey = `${key}:member`
       // 本次浏览内存里没有，就先用本机上次存的（同一账号才有），后台照常刷新
       const persist = !isLocalDesignPreview()
-      const cached = peekCached<WeeklyBundle>(key)
+      const cached = (hasMemberAccess ? peekCached<WeeklyBundle>(memberKey) : undefined) ?? peekCached<WeeklyBundle>(key)
         ?? (persist ? readPersisted<WeeklyBundle>('weekly', owner, WEEKLY_PERSIST_VERSION) : undefined)
       if (cached && !cancelled) { apply(cached); setLoading(false) }
       else setLoading(true)
       setLoadFailed(false)
-      if (cached && isFresh(key, WEEKLY_FRESH_MS) && loadAttempt === 0) return
+      const refreshAccess = hasMemberAccess && cached?.latest?.access !== 'full'
+      if (cached && (isFresh(key, WEEKLY_FRESH_MS) || isFresh(memberKey, WEEKLY_FRESH_MS)) && loadAttempt === 0 && !refreshAccess) return
       try {
-        const bundle = await loadCached<WeeklyBundle>(key, async () => {
-          const [latest, issueList] = await Promise.all([readWeeklyDigest(client), readWeeklyIssues(client)])
-          const list = latest ? await fetchDigestArticles(latest) : []
+        // If trial initialization just finished, bypass any earlier preview request.
+        const bundle = await loadCached<WeeklyBundle>(refreshAccess ? memberKey : key, async () => {
+          const latest = await readWeeklyDigest(client)
+          const [list, issueList] = await Promise.all([
+            latest ? fetchDigestArticles(client, latest) : [],
+            latest?.access === 'full' ? readWeeklyIssues(client).catch(() => ({ weeks: [latest.week_start], access: latest.access }))
+              : { weeks: latest ? [latest.week_start] : [], access: 'preview' as const },
+          ])
           return { latest, issueList, list }
         })
         if (cancelled) return
@@ -199,11 +208,11 @@ function WeeklyPage() {
     }
     void load()
     return () => { cancelled = true }
-  }, [loadAttempt])
+  }, [client, owner, hasMemberAccess, loadAttempt])
 
   // 切换正在看的那一期；看过的期数缓存在本页，来回切不重复请求
   const selectDigestWeek = useCallback(async (week: string) => {
-    if (!supabase) return
+    if (!client) return
     const requestId = ++weekRequestRef.current
     setWeekLoadFailed(false)
     const cached = digestCacheRef.current.get(week)
@@ -216,15 +225,15 @@ function WeeklyPage() {
     }
     setPendingWeek(week)
     try {
-      const row = await readWeeklyDigest(supabase, week)
-      const list = row ? await fetchDigestArticles(row) : []
+      const row = await readWeeklyDigest(client, week)
+      const list = row ? await fetchDigestArticles(client, row) : []
       if (requestId !== weekRequestRef.current) return
       if (!row) { setWeekLoadFailed(true); return }
       digestCacheRef.current.set(week, { digest: row, articles: list })
       setDigest(row); setArticles(list); setServerAccess(row.access)
     } catch { if (requestId === weekRequestRef.current) setWeekLoadFailed(true) }
     finally { if (requestId === weekRequestRef.current) setPendingWeek(null) }
-  }, [])
+  }, [client])
 
   useEffect(() => {
     if (preview.enabled && !fullDigest && latestDigest && digest?.week_start !== latestDigest.week_start) {
@@ -523,6 +532,7 @@ function WeeklyPage() {
                                 )}
                                 <button
                                   type="button"
+                                  disabled={!syncReady}
                                   onClick={() => toggleBookmark(h.article_id)}
                                   aria-pressed={saved}
                                   aria-label={saved ? text.removeBookmark : text.addBookmark}

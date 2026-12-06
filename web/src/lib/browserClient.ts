@@ -9,3 +9,8 @@ export const browserClient = url && key ? createClient(url, key, isLocalDesignPr
   auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   global: { fetch: previewReadOnlyFetch },
 } : undefined) : null
+
+// Public reads do not wait on authentication or use a signed-in user's token.
+export const publicBrowserClient = isLocalDesignPreview() ? browserClient : url && key
+  ? createClient(url, key, { accessToken: async () => null })
+  : null

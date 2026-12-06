@@ -281,7 +281,7 @@ export default function ResearchPage() {
 
   const runSearch = useCallback(async (raw: string) => {
     const topic = normalizeTopic(raw)
-    if (!topic || isStaticSite) return
+    if (!topic || isStaticSite || !loaded) return
     const previous = entries.find((e) => e.topic === topic)
     if (!previous && entries.length >= MAX_RESEARCH_TOPICS) {
       setError(`最多保存 ${MAX_RESEARCH_TOPICS} 个专题，先删掉一些再搜新的。`)
@@ -347,7 +347,7 @@ export default function ResearchPage() {
       if (previous) updateCurrent(previous.data)
       else openTopic(null)
     }
-  }, [entries, openTopic, saveTopic, screenPapers, updateCurrent])
+  }, [entries, loaded, openTopic, saveTopic, screenPapers, updateCurrent])
 
   const generateReview = useCallback(async () => {
     const data = currentRef.current
@@ -542,7 +542,7 @@ export default function ResearchPage() {
                     />
                     <button
                       type="submit"
-                      disabled={busy || !normalizeTopic(input)}
+                      disabled={busy || !loaded || !normalizeTopic(input)}
                       className="control-primary h-12 flex-shrink-0"
                     >
                       {phase === 'searching' ? '检索中…' : '检索'}

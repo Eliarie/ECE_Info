@@ -14,6 +14,7 @@ export default function SiteHeader({ active, bookmarkCount = 0 }: { active: Sect
   const { user } = useAccount()
   const text = UI_TEXT[language]
   const zh = language === 'zh'
+  const profileLabel = user ? (zh ? '我的' : 'Account') : (zh ? '登录' : 'Sign in')
   const [open, setOpen] = useState(false)
   const profile = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -44,14 +45,14 @@ export default function SiteHeader({ active, bookmarkCount = 0 }: { active: Sect
         </Link>)}
       </nav>
       <div className="site-profile" ref={profile}>
-        <button type="button" className="profile-trigger" aria-expanded={open} aria-controls="profile-links" onClick={() => setOpen(!open)}>
+        <button type="button" className="profile-trigger" aria-label={profileLabel} aria-expanded={open} aria-controls="profile-links" onClick={() => setOpen(!open)}>
           <span className="profile-avatar"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="8" r="4" /><path d="M4 21v-2a8 8 0 0 1 16 0v2" /></svg></span>
-          <span className="profile-label">{zh ? '我的' : 'Account'}</span>
+          <span className="profile-label">{profileLabel}</span>
         </button>
         {open && <div id="profile-links" className="profile-dropdown">
           <p className="profile-identity">{user?.email ?? (zh ? '尚未登录' : 'Not signed in')}</p>
-          <Link href="/account/" aria-current={active === 'account' || active === 'membership' ? 'page' : undefined} onClick={() => setOpen(false)}>{zh ? '个人中心' : 'My account'}</Link>
           <Link href="/settings/#account" onClick={() => setOpen(false)}>{zh ? (user ? '登录与安全' : '登录 / 注册') : (user ? 'Sign-in settings' : 'Sign in / Register')}</Link>
+          <Link href="/account/" aria-current={active === 'account' || active === 'membership' ? 'page' : undefined} onClick={() => setOpen(false)}>{zh ? '个人中心' : 'My account'}</Link>
           <Link href="/settings/" onClick={() => setOpen(false)}>{zh ? '偏好设置' : 'Preferences'}</Link>
         </div>}
       </div>

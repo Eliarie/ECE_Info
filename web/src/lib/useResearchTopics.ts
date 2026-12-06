@@ -3,6 +3,7 @@
 import { isLocalDesignPreview, syncStorage } from './previewIsolation'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useAccount } from '@/components/AccountProvider'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { getBookmarkDeviceId, getSyncedDeviceId, markSyncedDevice, RESEARCH_SYNCED_DEVICE_KEY } from '@/lib/useBookmarks'
 import { normalizeTopic, STORED_ABSTRACT_LIMIT, type ResearchTopicData } from '@/lib/research'
@@ -63,6 +64,7 @@ const mergeWithRemote = (local: ResearchEntry[], remote: RemoteEntry[]): Researc
 
 // 「专题研究」：每个专题存一份检索结果和综述。本地立即可用；与收藏共用同一个同步码跨设备同步。
 export function useResearchTopics(sourceClient: SupabaseClient | null) {
+  const { syncReady } = useAccount()
   const client = isLocalDesignPreview() ? null : sourceClient
   const [entries, setEntries] = useState<ResearchEntry[]>([])
   const [loaded, setLoaded] = useState(false)
@@ -96,6 +98,7 @@ export function useResearchTopics(sourceClient: SupabaseClient | null) {
   }, [client, apply])
 
   useEffect(() => {
+    if (!syncReady) return
     // 本地的先显示出来，云端读回来再合并（大陆网络连 Supabase 有时要好几秒）
     const local = readLocal()
     entriesRef.current = local
@@ -131,9 +134,10 @@ export function useResearchTopics(sourceClient: SupabaseClient | null) {
     }
     void synchronize()
     return () => { cancelled = true }
-  }, [client, apply, pushEntry])
+  }, [syncReady, client, apply, pushEntry])
 
   const saveTopic = useCallback((rawTopic: string, data: ResearchTopicData) => {
+    if (!syncReady) return
     const topic = normalizeTopic(rawTopic)
     if (!topic) return
     const now = new Date().toISOString()
@@ -148,9 +152,10 @@ export function useResearchTopics(sourceClient: SupabaseClient | null) {
     }
     apply((prev) => [entry, ...prev.filter((e) => e.topic !== topic)].slice(0, MAX_RESEARCH_TOPICS))
     void pushEntry(entry)
-  }, [apply, pushEntry])
+  }, [syncReady, apply, pushEntry])
 
   const removeTopic = useCallback((topic: string) => {
+    if (!syncReady) return
     apply((prev) => prev.filter((e) => e.topic !== topic))
     const deviceId = deviceIdRef.current
     if (client && deviceId) {
@@ -159,7 +164,7 @@ export function useResearchTopics(sourceClient: SupabaseClient | null) {
           if (error) console.error('Supabase research topic remove error:', error)
         })
     }
-  }, [client, apply])
+  }, [syncReady, client, apply])
 
   return { entries, loaded, saveTopic, removeTopic }
 }

@@ -43,7 +43,7 @@ const COPY = {
 
 export default function AccountButton({ language, embedded = false, recoveryOnly = false }: { language: DisplayLanguage; embedded?: boolean; recoveryOnly?: boolean }) {
   const text = COPY[language]
-  const { user, recovery, finishRecovery } = useAccount()
+  const { user, recovery, finishRecovery, syncError } = useAccount()
   const { enabled: preview } = usePlanPreview()
   const [open, setOpen] = useState(false)
   const [mode, setMode] = useState<Mode>('login')
@@ -88,6 +88,7 @@ export default function AccountButton({ language, embedded = false, recoveryOnly
       if (mode === 'login') {
         const { error: issue } = await client.auth.signInWithPassword({ email: email.trim(), password })
         if (issue) report(issue)
+        else if (syncError) window.location.reload()
       } else if (mode === 'signup') {
         const { data, error: issue } = await client.auth.signUp({
           email: email.trim(), password,
@@ -125,13 +126,14 @@ export default function AccountButton({ language, embedded = false, recoveryOnly
             className="rounded px-2 text-xl text-gray-500 hover:bg-gray-100 focus-visible:ring-2 disabled:opacity-50">×</button>}
         </div>
         <p className="mt-2 text-sm leading-relaxed text-gray-600">{text.intro}</p>
+        {syncError && <p role="status" className="mt-2 text-sm text-gray-600">{language === 'zh' ? '收藏同步暂时无法连接。可继续阅读或刷新后重试同步。' : 'Sync is temporarily unavailable. You can keep reading or refresh to retry.'}</p>}
         {user && mode !== 'update' ? <>
           <p className="mt-5 text-sm font-medium">{text.loggedIn}</p>
           <p className="mt-1 break-all text-sm text-gray-600">{user.email}</p>
           <button type="button" disabled={busy} onClick={() => { void logout() }} className="mt-5 rounded-lg border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50 focus-visible:ring-2 disabled:opacity-50">{busy ? text.busy : text.logout}</button>
         </> : <form onSubmit={(event) => { void submit(event) }} className="mt-5 space-y-4">
           {mode !== 'update' && <label className="block text-sm">{text.email}
-            <input type="email" name="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} disabled={busy}
+            <input type="email" name="email" autoComplete={mode === 'login' ? 'username' : 'email'} required value={email} onChange={(event) => setEmail(event.target.value)} disabled={busy}
               className="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-accent-500 focus:outline-none focus:ring-2 focus:ring-accent-200" />
           </label>}
           {mode !== 'reset' && <label className="block text-sm">{mode === 'update' ? text.newPassword : text.password}

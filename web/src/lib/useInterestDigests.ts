@@ -3,6 +3,7 @@
 import { isLocalDesignPreview, syncStorage } from './previewIsolation'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useAccount } from '@/components/AccountProvider'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { getBookmarkDeviceId, getSyncedDeviceId, INTEREST_SYNCED_DEVICE_KEY, markSyncedDevice } from '@/lib/useBookmarks'
 
@@ -97,6 +98,7 @@ const mergeWithRemote = (local: InterestEntry[], remote: RemoteEntry[]): Interes
 // 专题研究页保留的兴趣速览：每个兴趣按生成期数存档。
 // 本地立即可用；与收藏共用同一个同步码，在 Supabase 上跨设备同步。
 export function useInterestDigests(sourceClient: SupabaseClient | null) {
+  const { syncReady } = useAccount()
   const client = isLocalDesignPreview() ? null : sourceClient
   const [entries, setEntries] = useState<InterestEntry[]>([])
   const [loaded, setLoaded] = useState(false)
@@ -133,6 +135,7 @@ export function useInterestDigests(sourceClient: SupabaseClient | null) {
   }, [client, apply])
 
   useEffect(() => {
+    if (!syncReady) return
     const local = readLocal()
     entriesRef.current = local
     setEntries(local)
@@ -175,9 +178,10 @@ export function useInterestDigests(sourceClient: SupabaseClient | null) {
     }
     void synchronize()
     return () => { cancelled = true }
-  }, [client, apply, pushDigest])
+  }, [syncReady, client, apply, pushDigest])
 
   const saveDigest = useCallback((rawInterest: string, digest: InterestDigest) => {
+    if (!syncReady) return
     const interest = normalizeInterest(rawInterest)
     if (!interest) return
     apply((prev) => {
@@ -200,9 +204,10 @@ export function useInterestDigests(sourceClient: SupabaseClient | null) {
         : e)
     })
     void pushDigest(interest, digest)
-  }, [apply, pushDigest])
+  }, [syncReady, apply, pushDigest])
 
   const removeInterest = useCallback((interest: string) => {
+    if (!syncReady) return
     apply((prev) => prev.filter((e) => e.interest !== interest))
     const deviceId = deviceIdRef.current
     if (client && deviceId) {
@@ -211,7 +216,7 @@ export function useInterestDigests(sourceClient: SupabaseClient | null) {
           if (error) console.error('Supabase interest remove error:', error)
         })
     }
-  }, [client, apply])
+  }, [syncReady, client, apply])
 
   return { entries, loaded, saveDigest, removeInterest }
 }
