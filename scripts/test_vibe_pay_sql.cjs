@@ -23,6 +23,9 @@ let passed=0
 async function check(name,fn) { await owner(); await fn(); passed++; console.log('PASS '+name) }
 ;(async()=>{
   await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;
+    create schema storage;
+    create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
+    create table storage.objects(bucket_id text,name text);
     create schema auth;create schema extensions;create extension pgcrypto with schema extensions;
     create table auth.users(id uuid primary key,email text unique,created_at timestamptz not null default now(),email_confirmed_at timestamptz);
     create function auth.uid() returns uuid language sql as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
@@ -36,7 +39,9 @@ async function check(name,fn) { await owner(); await fn(); passed++; console.log
     'supabase/migrations/20261123091000_add_topic_tracking.sql','scripts/migrate_add_weekly_digests.sql',
     'supabase/migrations/20261124093000_protect_weekly_digests.sql','supabase/migrations/20261125100000_limit_free_weekly_papers.sql',
     'supabase/migrations/20261129120000_add_manual_membership_payments.sql','supabase/migrations/20261129121000_pin_payment_calendar_timezone.sql',
-    'supabase/migrations/20261129130000_add_vibe_pay_entitlements.sql']) {
+    'supabase/migrations/20261129130000_add_vibe_pay_entitlements.sql',
+    'supabase/migrations/20261123092000_add_document_delivery.sql',
+    'supabase/migrations/20261209110000_add_site_admin_access.sql']) {
     let source=fs.readFileSync(file,'utf8')
     if(file.endsWith('20261123091000_add_topic_tracking.sql')) source=source.replace(/decode\('[a-f0-9]{64}','hex'\)/g,`decode('${jobHash}','hex')`)
     await db.exec(source)
@@ -148,6 +153,50 @@ async function check(name,fn) { await owner(); await fn(); passed++; console.log
     await as(null,'anon');const due=await scalar('select public.list_due_topic_tracking($1,20)',[JOB]);assert.ok(due.length>0);const target=due[0]
     await as(1);await sync(input('DENY'));const mine=await scalar('select public.list_my_topic_tracking()');assert.equal(mine.entitled,false);assert.equal(mine.active_count,3);assert.ok(mine.topics.every(row=>row.paused));await deny("select public.set_topic_tracking('vibe-topic-4',true)")
     await as(null,'anon');assert.equal((await scalar('select public.list_due_topic_tracking($1,20)',[JOB])).length,0);const saved=await scalar('select public.save_topic_tracking_result($1,$2,$3,$4,$5)',[JOB,target.id,target.version,target.expected_updated_at,[{key:'W3'}]]);assert.equal(saved.saved,false)
+  })
+  await check('site-wide administrator gets ongoing Pro and both admin panels; removing the grant restores the underlying plan',async()=>{
+    await as(2)
+    await deny('update public.account_memberships set admin_access=true')
+    await deny('select public.list_document_requests(true)')
+    await as(9)
+    assert.equal(await scalar('select public.is_membership_payment_admin()'),true)
+    assert.equal(await scalar('select public.is_document_admin()'),false)
+    assert.equal((await scalar('select public.get_membership_summary()')).plan,'free')
+
+    await owner()
+    await q('insert into public.account_memberships(user_id,admin_access) values($1,true)',[id(2)])
+    await q('insert into public.account_sync_namespaces values($1,$2)',[id(2),id(102)])
+    await q('insert into public.user_research_topics(device_id,topic,data) values($1,$2,$3)',[id(102),'staff-topic',{queries:['preschool play'],papers:[{key:'W1'}]}])
+    await as(2)
+    const summary=await scalar('select public.get_membership_summary()')
+    assert.equal(summary.plan,'topic')
+    assert.equal(summary.admin_access,true)
+    assert.equal(summary.expires_at,null)
+    assert.equal(await scalar('select public.can_read_full_weekly_digests()'),true)
+    assert.equal(await scalar('select public.is_membership_payment_admin()'),true)
+    assert.equal(await scalar('select public.is_document_admin()'),true)
+    assert.deepEqual(await scalar('select public.list_document_requests(true)'),[])
+    const tracking=await scalar("select public.set_topic_tracking('staff-topic',true)")
+    assert.equal(tracking.active_count,1)
+
+    await sync(input('DENY'))
+    assert.equal((await scalar('select public.get_membership_summary()')).admin_access,true)
+    await owner()
+    const trackingId=await scalar('select id from public.account_topic_tracking where user_id=$1',[id(2)])
+    await as(null,'anon')
+    const due=(await scalar('select public.list_due_topic_tracking($1,20)',[JOB])).find(item=>item.id===trackingId)
+    assert.ok(due)
+    const saved=await scalar('select public.save_topic_tracking_result($1,$2,$3,$4,$5)',[JOB,due.id,due.version,due.expected_updated_at,[{key:'W2',is_new:true}]])
+    assert.equal(saved.saved,true)
+
+    await owner()
+    await q('update public.account_memberships set admin_access=false where user_id=$1',[id(2)])
+    await as(2)
+    assert.equal((await scalar('select public.get_membership_summary()')).plan,'free')
+    assert.equal(await scalar('select public.can_read_full_weekly_digests()'),false)
+    assert.equal((await scalar('select public.list_my_topic_tracking()')).entitled,false)
+    assert.equal(await scalar('select public.is_membership_payment_admin()'),false)
+    assert.equal(await scalar('select public.is_document_admin()'),false)
   })
   await check('frontends cannot read token metadata, overwrite sources, edit history or fabricate audit rows',async()=>{
     for(const role of ['anon','authenticated']){await as(role==='anon'?null:1,role);for(const sql of ['select * from public.vibe_pay_settings','select * from public.vibe_pay_products','select * from public.vibe_pay_entitlements','select * from public.vibe_pay_sync_requests','select * from public.vibe_pay_checks','update public.account_memberships set vibe_topic_expires_at=now()+interval \'1 year\'','update public.account_memberships set vibe_weekly_expires_at=now()+interval \'1 year\'','delete from public.vibe_pay_checks'])await deny(sql)}

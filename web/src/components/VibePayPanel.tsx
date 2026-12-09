@@ -91,12 +91,12 @@ function TierCard({ tier, state, other }: { tier: 'plus' | 'pro'; state: VibeTie
   </article>
 }
 
-export default function VibePayPanel({ onChanged }: { onChanged: () => void }) {
+export default function VibePayPanel({ adminAccess, onChanged }: { adminAccess: boolean; onChanged: () => void }) {
   const { user } = useAccount(), { enabled: preview } = usePlanPreview()
   const [result, setResult] = useState<VibeMembership | null>(null), [error, setError] = useState(''), [closed, setClosed] = useState(false), [busy, setBusy] = useState(false)
   const [refresh, setRefresh] = useState(0)
   useEffect(() => {
-    if (preview || !user || !browserClient) return
+    if (preview || adminAccess || !user || !browserClient) return
     let cancelled = false
     setBusy(true); setError('')
     void (async () => {
@@ -122,12 +122,25 @@ export default function VibePayPanel({ onChanged }: { onChanged: () => void }) {
     return () => { cancelled = true }
     // onChanged updates the surrounding account summary; it must not create a loop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id, preview, refresh])
+  }, [user?.id, preview, adminAccess, refresh])
+  if (adminAccess) {
+    return <div className={styles.panel}>
+      <h3>支付宝权益记录</h3>
+      <VibeAudit />
+    </div>
+  }
+  if (closed) {
+    return <div className={styles.panel}>
+      <h3>支付宝付款</h3>
+      <p className={styles.subtle}>在线开通暂未开放。</p>
+      <VibeAudit />
+    </div>
+  }
   const plus = result?.tiers.find(state => state.tier === 'plus'), pro = result?.tiers.find(state => state.tier === 'pro')
   const anyActive = isActive(plus) || isActive(pro)
   return <div className={styles.panel}><h3>开通会员</h3><p className={styles.subtle}>支付宝付款，到期不自动扣费。</p>
     <div className={styles.tiers}><TierCard tier="plus" state={plus} other={pro} /><TierCard tier="pro" state={pro} other={plus} /></div>
-    {preview ? <p className={styles.notice}>本地预览不会发起真实支付。</p> : !user ? <div className={styles.actions} style={{ marginTop: 'var(--pay-gap)' }}><Link href="/settings/#account" className={styles.button}>登录后开通</Link></div> : closed ? <p className={styles.subtle}>在线开通即将开放。</p> : <>
+    {preview ? <p className={styles.notice}>本地预览不会发起真实支付。</p> : !user ? <div className={styles.actions} style={{ marginTop: 'var(--pay-gap)' }}><Link href="/settings/#account" className={styles.button}>登录后开通</Link></div> : <>
       {busy && <p role="status" className={styles.subtle}>正在查询会员状态…</p>}
       {error && <p role="alert" className={styles.notice}>{error}</p>}
       {!busy && <div className={styles.actions} style={{ marginTop: 'var(--pay-gap)' }}><button className={styles.button} type="button" onClick={() => setRefresh(value => value + 1)}>{anyActive ? '刷新状态' : '我已付款，刷新'}</button></div>}

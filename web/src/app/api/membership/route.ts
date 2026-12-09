@@ -45,9 +45,9 @@ async function membership(request: Request, claim: boolean) {
       inviteCode = body.invite_code.toLowerCase()
     }
     // Idempotent SQL uses registration time, so refreshes never extend a trial.
-    const { error: initializationError } = await client.rpc('initialize_membership')
+    const { data: initialized, error: initializationError } = await client.rpc('initialize_membership')
     if (initializationError) return reply({ error: '会员权益暂时无法连接，原有收藏和保存记录仍可使用。', reason: 'membership_unavailable' }, 503)
-    if (process.env.VIBE_PAY_ENABLED === 'true') {
+    if (process.env.VIBE_PAY_ENABLED === 'true' && initialized?.admin_access !== true) {
       // Provider outages never invent a new grant or erase an already verified
       // entitlement. Its last verified expiry still governs access until a
       // successful signed refresh confirms a changed decision.
@@ -68,6 +68,7 @@ async function membership(request: Request, claim: boolean) {
     }
     return reply({
       plan: data.plan,
+      admin_access: data.admin_access === true,
       expires_at: data.expires_at ?? null,
       trial_expires_at: data.trial_expires_at ?? null,
       remaining_days: data.remaining_days,

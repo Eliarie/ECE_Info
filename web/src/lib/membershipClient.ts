@@ -1,5 +1,6 @@
 export type MembershipSummary = {
   plan: 'free' | 'weekly' | 'topic'
+  admin_access?: boolean
   expires_at: string | null
   trial_expires_at: string | null
   remaining_days: number
