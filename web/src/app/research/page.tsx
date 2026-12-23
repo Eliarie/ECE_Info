@@ -14,6 +14,7 @@ import {
 import { MAX_RESEARCH_TOPICS, useResearchTopics, type ResearchEntry } from '@/lib/useResearchTopics'
 import { useBookmarks } from '@/lib/useBookmarks'
 import SiteHeader from '@/components/SiteHeader'
+import PaperRequestAction from '@/components/PaperRequestAction'
 import InterestDigestArchive from '@/components/InterestDigestArchive'
 import TopicPlanPreview from '@/components/TopicPlanPreview'
 import TopicTrackingControls from '@/components/TopicTrackingControls'
@@ -175,7 +176,7 @@ function PaperCard({
       {expanded && paper.abstract && (
         <p className="mt-2 rounded-lg bg-gray-50 p-3 text-xs leading-relaxed text-gray-600">{paper.abstract}</p>
       )}
-      <div className="mt-3 flex items-center gap-4 text-xs">
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
         {paper.abstract && (
           <button type="button" onClick={onToggleAbstract} className="font-medium text-gray-500 hover:text-gray-900">
             {expanded ? '收起摘要' : '英文摘要'}
@@ -190,6 +191,7 @@ function PaperCard({
           原文 ↗
         </a>
       </div>
+      <PaperRequestAction paper={{ title: paper.title_zh || paper.title, doi: paper.doi, source: paper.url, region: /[\u3400-\u9fff]/.test(paper.venue) ? 'domestic' : 'international' }} />
     </article>
   )
 }
@@ -457,8 +459,8 @@ export default function ResearchPage() {
     <div className="min-h-screen reading-page">
       <SiteHeader active="research" bookmarkCount={bookmarks.size} />
 
-      <main className="research-main mx-auto max-w-2xl px-4 py-6 sm:py-10 lg:max-w-6xl lg:px-8">
-        <h1 className="sr-only">专题研究</h1>
+      <main id="main-content" tabIndex={-1} className="research-main mx-auto max-w-2xl px-4 py-6 sm:py-10 lg:max-w-6xl lg:px-8">
+        <header className="page-heading"><h1>专题研究</h1><p>检索论文、整理综述或继续追踪已保存的主题。</p></header>
         <div className="research-workspace lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-8">
           {/* 大屏左栏：我的专题，随时切换 */}
           <aside className="research-library hidden lg:block">

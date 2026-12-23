@@ -41,15 +41,6 @@
 .benefit button { margin-top: .9rem; }
 .creditLine { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; padding-top: 1rem; margin-top: 1.3rem; border-top: 1px solid var(--site-line); font-size: .8rem; }
 .creditLine strong { font-weight: 550; }
-.form { margin-top: 1.2rem; padding: 1.25rem; border: 1px solid var(--site-line); border-radius: var(--site-radius); background: var(--site-background); display: grid; gap: .8rem; }
-.form h3 { font-weight: 650; }
-.form label, .quantityGrid label { display: flex; flex-direction: column; gap: .3rem; font-size: .8125rem; }
-.form :is(input:not([type=checkbox]), select), .quantityGrid input { min-height: 2.75rem; min-width: 0; width: 100%; padding: .55rem .75rem; background: var(--site-surface); border: 1px solid var(--control-border); border-radius: var(--control-radius); color: var(--site-ink); }
-.checkbox { display: flex !important; flex-direction: row !important; align-items: center; gap: .6rem !important; min-height: 2.75rem; font-size: .8rem; }
-.checkbox input { width: 1rem; height: 1rem; accent-color: var(--site-accent); flex-shrink: 0; }
-.formFooter { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .8rem; }
-.formFooter strong { font-size: 1.2rem; margin-left: .4rem; }
-.form .note { margin-top: 0; }
 .deliveries { margin-top: 1.2rem; }
 .delivery { border: 1px solid var(--site-line); border-radius: var(--site-radius); margin-top: .7rem; overflow-wrap: anywhere; }
 .delivery summary { display: flex; align-items: center; justify-content: space-between; padding: 1rem 1.15rem; gap: 1rem; cursor: pointer; list-style: none; }
@@ -63,12 +54,6 @@
 .progress { list-style: decimal; padding-left: 1.2rem; }
 .progress li + li { margin-top: .35rem; }
 .actions { display: flex; flex-wrap: wrap; gap: .7rem; margin-top: 1rem; }
-.rules { margin-top: 1.3rem; border-top: 1px solid var(--site-line); padding-top: 1rem; }
-.rules summary { cursor: pointer; font-weight: 600; padding: .35rem 0; }
-.rules > p { font-size: .8rem; color: var(--site-muted); margin-top: .8rem; }
-.quantityGrid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .8rem; margin-top: 1rem; }
-.quote { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .75rem; padding: 1rem; background: var(--site-background); border-radius: var(--site-radius); margin-top: 1rem; font-size: .8rem; }
-.quote strong { font-size: 1rem; }
 .plans { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 1rem; margin-top: 1.25rem; }
 .plan { min-width: 0; padding: 1.25rem; border: 1px solid var(--site-line); border-radius: var(--site-radius); display: flex; flex-direction: column; align-items: flex-start; }
 .plan[data-current] { border-color: var(--site-muted); }
@@ -88,7 +73,7 @@
 .footer { margin-top: 1.75rem; display: flex; justify-content: space-between; gap: 1rem; font-size: .8rem; color: var(--site-muted); }
 .footer a:hover { color: var(--site-ink); }
 @media (max-width: 800px) { .main { padding: 1.75rem 1.25rem 3rem; } .section { padding: 1.3rem; } .benefitGrid { gap: 1rem; } .plans { gap: .65rem; } .plan { padding: 1rem; } .plan .sectionHeading { gap: .35rem; } }
-@media (max-width: 600px) { .main { padding: 1.4rem 1rem 2.5rem; } .intro { flex-direction: column; gap: .85rem; } .intro h1 { font-size: 1.75rem; } .intro > a { align-self: flex-start; } .section { padding: 1.15rem; scroll-margin-top: 10rem; } .sectionNav { gap: 1.5rem; font-size: .8rem; } .benefitOverview { align-items: flex-start; } .benefitOverview h3 { font-size: 1.5rem; } .planPrice { font-size: 1.35rem; } .benefitGrid, .plans { grid-template-columns: 1fr; gap: 0; } .benefit + .benefit { border-top: 1px solid var(--site-line); padding-top: 1.1rem; margin-top: 1.1rem; } .benefit p { max-width: 34rem; } .plan + .plan { margin-top: .8rem; } .delivery summary { flex-direction: column; align-items: flex-start; gap: .65rem; padding: 1rem; } .deliveryState { text-align: left; display: flex; width: 100%; justify-content: space-between; gap: .75rem; } .detailHint { margin: 0; } .quantityGrid { grid-template-columns: 1fr; } .form { padding: 1rem; } .payment { flex-direction: column; align-items: flex-start; gap: .8rem; } .footer { flex-wrap: wrap; } }
+@media (max-width: 600px) { .main { padding: 1.4rem 1rem 2.5rem; } .intro { flex-direction: column; gap: .85rem; } .intro h1 { font-size: 1.75rem; } .intro > a { align-self: flex-start; } .section { padding: 1.15rem; scroll-margin-top: 10rem; } .sectionNav { gap: 1.5rem; font-size: .8rem; } .benefitOverview { align-items: flex-start; } .benefitOverview h3 { font-size: 1.5rem; } .planPrice { font-size: 1.35rem; } .benefitGrid, .plans { grid-template-columns: 1fr; gap: 0; } .benefit + .benefit { border-top: 1px solid var(--site-line); padding-top: 1.1rem; margin-top: 1.1rem; } .benefit p { max-width: 34rem; } .plan + .plan { margin-top: .8rem; } .delivery summary { flex-direction: column; align-items: flex-start; gap: .65rem; padding: 1rem; } .deliveryState { text-align: left; display: flex; width: 100%; justify-content: space-between; gap: .75rem; } .detailHint { margin: 0; } .payment { flex-direction: column; align-items: flex-start; gap: .8rem; } .footer { flex-wrap: wrap; } }
 
 /* One task at a time; the active membership card floats above the quiet canvas. */
 .page { background: var(--depth-canvas); }
@@ -97,7 +82,7 @@
 .previewNote { margin-top: var(--depth-space-sm); color: var(--site-muted); font-size: var(--depth-text-small); }
 .sectionNav { width: fit-content; max-width: 100%; gap: var(--depth-space-xs); padding: var(--depth-space-xs); margin-top: var(--depth-space-md); border: 1px solid var(--depth-edge); border-radius: var(--depth-radius-small); background: var(--depth-glass); box-shadow: var(--depth-shadow-soft); }
 .sectionNav a { padding: .55rem var(--depth-space-sm); border-radius: var(--site-radius); font-weight: 500; }
-.sectionNav a[aria-current] { color: var(--site-ink); background: var(--site-surface); box-shadow: var(--depth-shadow-soft), inset 0 0 0 1px var(--depth-edge); }
+.sectionNav a[aria-current] { color: var(--site-highlight); background: var(--site-highlight-tint); font-weight: 650; }
 .section { border-color: var(--depth-edge); border-radius: var(--depth-radius); box-shadow: var(--depth-shadow); padding: var(--depth-space-lg); margin-top: var(--depth-space-md); }
 .section[hidden] { display: none; }
 .benefitOverview { padding: var(--depth-space-md) 0; }

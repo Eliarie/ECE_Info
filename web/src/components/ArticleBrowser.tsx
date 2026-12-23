@@ -1,5 +1,7 @@
 'use client'
 
+import Link from 'next/link'
+
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { isFresh, loadCached, peekCached } from '@/lib/queryCache'
 import { INITIAL_LOAD, loadSectionList, loadSectionPreview, SECTION_FRESH_MS, sectionCacheKey, sectionPreviewKey, type SectionList } from '@/lib/sectionList'
@@ -467,7 +469,11 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
     <div className="min-h-screen bg-gray-50">
       <SiteHeader active={showFavorites ? "favorites" : "articles"} bookmarkCount={bookmarks.size} />
 
-      <main className="mx-auto max-w-6xl px-4 py-4 sm:py-5 lg:px-8 lg:py-6">
+      <main id="main-content" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-4 sm:py-5 lg:px-8 lg:py-6">
+        <header className="page-heading">
+          <h1>{showFavorites ? (displayLanguage === 'zh' ? '我的收藏' : 'My favorites') : (displayLanguage === 'zh' ? '全部文章' : 'All articles')}</h1>
+          <p>{showFavorites ? (displayLanguage === 'zh' ? '回看你保存的论文、实践和政策。' : 'Revisit the papers, practice and policies you saved.') : (displayLanguage === 'zh' ? '搜索标题、关键词、期刊或 DOI。' : 'Search by title, keyword, journal or DOI.')}</p>
+        </header>
         <div className="flex flex-col gap-6 lg:flex-row lg:gap-12">
           {/* 主题目录：手机/平板折叠菜单，大屏左侧竖排 */}
           {!showFavorites && !globalSearch && <aside className="lg:w-60 lg:flex-shrink-0">
@@ -580,7 +586,6 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
 
           {/* 主内容区 */}
           <div className="w-full min-w-0 flex-1">
-            <h1 className="sr-only">{showFavorites ? (displayLanguage === 'zh' ? '我的收藏' : 'My favorites') : (displayLanguage === 'zh' ? '全部文章' : 'All articles')}</h1>
             {!showFavorites && <section role="search" aria-label={displayLanguage === 'zh' ? '搜索已收录文章' : 'Search the library'} className="article-search-only mb-5">
               <label htmlFor="article-search" className="sr-only">{displayLanguage === 'zh' ? '搜索文章' : 'Search articles'}</label>
               <div className="relative">
@@ -736,7 +741,7 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
                   <button type="button" onClick={() => setFavoritesAttempt((attempt) => attempt + 1)} className="mt-3 rounded border border-gray-300 px-4 py-2 hover:bg-gray-100 focus-visible:ring-2">{text.retryFavorites}</button>
                 </div>
               ) : paginated.length === 0 ? (
-                <div className="text-center py-16 text-gray-400 text-sm">
+                <div className="page-empty">
                   {showFavorites
                     ? text.emptyFavorites
                     : searchTerms(search).length
@@ -748,6 +753,7 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
                     : articles.length === 0
                     ? text.emptyContent
                     : text.noResults}
+                  {showFavorites && <Link href="/browse/">{displayLanguage === 'zh' ? '去文章库挑选' : 'Browse the library'} →</Link>}
                 </div>
               ) : (
                 paginated.map((a) => (

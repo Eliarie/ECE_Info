@@ -1,9 +1,9 @@
 'use client'
-
 import Link from 'next/link'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState } from 'react'
 import { browserClient } from '@/lib/browserClient'
 import { PLAN_CATALOG, quotePaperService, formatCny, type MembershipPlan } from '@/lib/commerce'
+import type { PaperDraft } from '@/lib/paperDrafts'
 import { requestMembership, type MembershipSummary } from '@/lib/membershipClient'
 import { useAccount } from './AccountProvider'
 import { useSitePreferences } from './SitePreferences'
@@ -36,14 +36,6 @@ export default function AccountCenter() {
   const [attempt, setAttempt] = useState(0)
   const [copied, setCopied] = useState<'yes' | 'no' | null>(null)
   const [deliveries, setDeliveries] = useState<Delivery[]>([])
-  const [formOpen, setFormOpen] = useState(false)
-  const [title, setTitle] = useState('')
-  const [doi, setDoi] = useState('')
-  const [region, setRegion] = useState<'domestic' | 'international'>('international')
-  const [translation, setTranslation] = useState(false)
-  const [submitted, setSubmitted] = useState(false)
-  const [counts, setCounts] = useState({ domestic: '1', international: '0', translations: '0' })
-  const [quoteCredits, setQuoteCredits] = useState(false)
   const [activeSection, setActiveSection] = useState('account-benefits')
   useEffect(() => {
     const sync = () => {
@@ -55,11 +47,9 @@ export default function AccountCenter() {
     window.addEventListener('popstate', sync)
     return () => { window.removeEventListener('hashchange', sync); window.removeEventListener('popstate', sync) }
   }, [])
-
-
   useEffect(() => { document.title = t('个人中心 · 学前教育前沿', 'My account · ECE Frontier') }, [zh]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    setSnapshot(null); setFailed(false); setLoading(false); setCopied(null); setQuoteCredits(false)
+    setSnapshot(null); setFailed(false); setLoading(false); setCopied(null)
     if (preview || !user || !browserClient || isStaticSite) return
     let cancelled = false
     const owner = user.id
@@ -75,29 +65,25 @@ export default function AccountCenter() {
     })()
     return () => { cancelled = true }
   }, [user, attempt, preview])
-
   const plan = preview ? previewPlan : summary?.plan
   const adminAccess = !preview && summary?.admin_access === true
   const referralLink = summary?.referral_code && typeof window !== 'undefined'
     ? `${window.location.origin}${process.env.NEXT_PUBLIC_BASE_PATH || ''}/?invite=${encodeURIComponent(summary.referral_code)}` : ''
   const planName = (value: MembershipPlan) => value === 'topic' ? t('Pro', 'Pro') : value === 'weekly' ? t('Plus', 'Plus') : t('Free', 'Free')
   const date = (value: string) => new Date(value).toLocaleDateString(zh ? 'zh-CN' : 'en-GB')
-  const formQuote = quotePaperService({ domestic: region === 'domestic' ? 1 : 0, international: region === 'international' ? 1 : 0, translations: translation ? 1 : 0 })
-  const countsValid = Object.values(counts).every(value => /^\d+$/.test(value) && Number(value) <= 100) && Number(counts.domestic) + Number(counts.international) <= 100
-  const estimate = countsValid ? quotePaperService({ domestic: Number(counts.domestic), international: Number(counts.international), translations: Number(counts.translations),
-    domesticCredits: !preview && quoteCredits ? summary?.domestic_credits : 0, internationalCredits: !preview && quoteCredits ? summary?.international_credits : 0 }) : null
-  const displayedDeliveries = preview ? [...deliveries, ...samples] : []
-  const createPreview = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (!preview || !title.trim()) return
-    setDeliveries(items => [{ id: `local-${Date.now()}`, title: title.trim(), doi: doi.trim(), region, translation, state: 'checking', cents: formQuote.totalCents, submitted: true }, ...items])
-    setTitle(''); setDoi(''); setSubmitted(true); setFormOpen(false)
+  const displayDeliveries = preview ? [...deliveries, ...samples] : []
+  const recordPreview = (papers: PaperDraft[]) => {
+    const entries: Delivery[] = papers.map((paper, index) => ({
+      id: `local-${Date.now()}-${index}`, title: paper.title, doi: paper.doi ?? undefined,
+      region: paper.region, translation: paper.translate, state: 'checking', submitted: true,
+      cents: quotePaperService({ domestic: Number(paper.region === 'domestic'), international: Number(paper.region === 'international'), translations: Number(paper.translate) }).totalCents,
+    }))
+    setDeliveries(items => [...entries, ...items])
   }
   const previewPlanButton = (value: MembershipPlan, label: string) => <button type="button" className={styles.secondary} onClick={() => setPlan(value)}>{label}</button>
-
   return <div className={styles.page}>
     <SiteHeader active="account" />
-    <main className={styles.main} id="account-main">
+    <main className={styles.main} id="main-content" tabIndex={-1}>
       <header className={styles.intro}>
         <div><h1>{t('个人中心', 'My account')}</h1><p className={styles.identity}>{user?.email ?? t('尚未登录', 'Not signed in')}</p></div>
         <Link className={styles.secondary} href="/settings/#account">{user ? t('管理账号', 'Account settings') : t('登录 / 注册', 'Sign in / Register')}</Link>
@@ -116,7 +102,6 @@ export default function AccountCenter() {
           window.history.pushState(window.history.state, '', `#${id}`)
         }}>{label}</a>)}
       </nav>
-
       <section className={styles.section} id="account-benefits" hidden={activeSection !== 'account-benefits'} aria-labelledby="benefits-title">
         <div className={styles.sectionHeading}><h2 id="benefits-title">{t('我的权益', 'My benefits')}</h2>{preview && <span className={styles.badge}>{t('示例权益', 'Example benefits')}</span>}</div>
         {!preview && !user ? <div className={styles.empty}><h3>{t('从 Free 开始积累', 'Start with a free account')}</h3><p>{t('文献浏览、基本筛选与收藏免费。新用户方案为 3 天 Pro 试用，不包含论文下载；真实试用状态以登录后的查询结果为准。', 'Browsing, basic filters and favorites are free. The new-user offer is a 3-day Pro trial without paper downloads; check your actual status after signing in.')}</p><Link href="/settings/#account" className={styles.primary}>{t('登录查看权益', 'Sign in to view benefits')}</Link></div>
@@ -144,22 +129,16 @@ export default function AccountCenter() {
           </>}
         <TopicTrackingControls />
       </section>
-
       <section className={styles.section} id="account-deliveries" hidden={activeSection !== 'account-deliveries'} aria-labelledby="deliveries-title">
-        <div className={styles.sectionHeading}><div><h2 id="deliveries-title">{t('论文与交付', 'Papers & files')}</h2><p className={styles.muted}>{t('申请、进度与文件，放在同一个地方。', 'Requests, progress and delivered files in one place.')}</p></div>{preview ? <button type="button" className={styles.primary} onClick={() => { setFormOpen(value => !value); setSubmitted(false) }} aria-expanded={formOpen} aria-controls="demo-request-form">{formOpen ? t('收起申请', 'Close form') : t('试填论文申请', 'Try a paper request')}</button> : <span className={styles.badge}>{t('按篇服务', 'Per-paper service')}</span>}</div>
-        {preview && <p className={styles.note}>{t('示例交付 · 文件为自拟格式演示，不是真实论文或译文。试填申请仅保留在此页，不发送服务端，不扣额度、不收费。', 'Example deliveries · files demonstrate the format and are not real papers or translations. Requests stay on this page; nothing is sent, charged or deducted.')}</p>}
-        {submitted && <p role="status" className={styles.notice}>{t('已加入本页演示列表。真实申请尚未提交，离开页面后清除。', 'Added to this page’s preview list. No real request was submitted; it clears when you leave.')}</p>}
-        {preview && formOpen && <form id="demo-request-form" className={styles.form} onSubmit={createPreview}><h3>{t('本地演示申请', 'Local demo request')}</h3><label>{t('论文标题', 'Paper title')}<input required maxLength={250} value={title} onChange={event => setTitle(event.target.value)} placeholder={t('填写你想查找的论文标题', 'Enter the paper title')} /></label><label>{t('DOI（选填）', 'DOI (optional)')}<input maxLength={200} value={doi} onChange={event => setDoi(event.target.value)} placeholder="10.xxxx/…" /></label><label>{t('论文来源', 'Paper source')}<select value={region} onChange={event => { setRegion(event.target.value as typeof region); if (event.target.value === 'domestic') setTranslation(false) }}><option value="domestic">{t('国内论文 · ¥0.99', 'Domestic paper · ¥0.99')}</option><option value="international">{t('国外论文 · ¥1.99', 'International paper · ¥1.99')}</option></select></label>{region === 'international' && <label className={styles.checkbox}><input type="checkbox" checked={translation} onChange={event => setTranslation(event.target.checked)} />{t('英文全文译为中文 Word（加 ¥1）', 'English full text to Chinese Word (+¥1)')}</label>}<div className={styles.formFooter}><p>{t('本次示例报价', 'Example quote')} <strong>{formatCny(formQuote.totalCents)}</strong></p><button type="submit" className={styles.primary}>{t('加入演示列表', 'Add to demo list')}</button></div><p className={styles.note}>{t('先核验可读全文，成功交付才收费。此按钮不会创建真实订单。', 'Readable full text must be verified first; only successful delivery is charged. This creates no real order.')}</p></form>}
-        {displayedDeliveries.length ? <div className={styles.deliveries}>{displayedDeliveries.map(item => <details className={styles.delivery} key={item.id}><summary><div><span className={styles.badge}>{item.submitted ? t('本页演示申请', 'Local demo request') : t('示例交付', 'Example delivery')}</span><h3>{item.submitted || zh ? item.title : item.state === 'pdf' ? 'PDF delivery format example' : item.state === 'word' ? 'Chinese Word delivery format example' : 'Request progress example'}</h3><p>{item.region === 'domestic' ? t('国内论文', 'Domestic paper') : t('国外论文', 'International paper')}{item.translation ? t(' · 含中文 Word', ' · Chinese Word included') : ''}</p></div><span className={styles.deliveryState}>{item.state === 'checking' ? t('核验中（示例）', 'Checking (example)') : item.state === 'pdf' ? t('PDF 示例可下载', 'PDF sample available') : t('Word 示例可下载', 'Word sample available')}<span className={styles.detailHint}>{t('展开详情', 'View details')} ↓</span></span></summary><div className={styles.deliveryDetail}>{item.doi && <p>DOI: {item.doi}</p>}<ol className={styles.progress}><li>{t('已记录申请（示例）', 'Request recorded (example)')}</li><li>{item.state === 'checking' ? t('正在检查全文可读性（示例）', 'Checking readable full text (example)') : t('文件格式核验完成（示例）', 'File format checked (example)')}</li><li>{item.state === 'checking' ? t('待核验后确认费用；此演示不会继续处理', 'Price confirmation follows checking; this demo does not process requests') : t('可查看与下载自拟示例文件', 'View or download the authored sample file')}</li></ol><p className={styles.note}>{t('示例报价', 'Example quote')} {formatCny(item.cents)} · {t('未收款，未产生真实订单', 'No payment or real order')}</p>{item.state !== 'checking' && <div className={styles.actions}><a className={styles.secondary} href={`${process.env.NEXT_PUBLIC_BASE_PATH || ''}${item.state === 'pdf' ? '/demo/paper-delivery-sample.pdf' : '/demo/paper-translation-sample.docx'}`} download>{item.state === 'pdf' ? t('下载 PDF 示例文件', 'Download sample PDF') : t('下载 Word 示例文件', 'Download sample Word')}</a></div>}</div></details>)}</div> : <DocumentServicePanel />}
-        <details className={styles.rules}><summary>{t('查看费用规则与试算', 'Pricing rules & cost estimate')}</summary><p>{t('公开全文与原文链接免费。国内 ¥0.99 / 篇，国外 ¥1.99 / 篇；同一订单付费论文满 2 篇九折，即付原价 90%，整单四舍五入到分。赠送额度抵扣的篇数不计入优惠门槛。', 'Public full text and source links are free. Domestic retrieval is ¥0.99 per paper; international is ¥1.99. At least 2 payable papers in one order receive 10% off, rounded to cents. Credit-covered papers do not count toward the threshold.')}</p><p>{t('英文全文译成可编辑中文 Word，每篇另加 ¥1，不参与九折。AI 翻译不含人工逐句校对；扫描件、长文与复杂公式需先核验。查找失败不扣额度，同一订单重复取文件不重复计费。', 'Editable Chinese Word translation adds ¥1 per English paper, without the multi-paper discount. AI translation excludes human proofreading; scans, long papers and complex formulas need checking. Failed retrievals consume no credits; downloading an order again is not charged.')}</p><div className={styles.quantityGrid}>{([{ key: 'domestic', label: t('国内论文', 'Domestic papers') }, { key: 'international', label: t('国外论文', 'International papers') }, { key: 'translations', label: t('英文译中文 Word', 'Chinese Word translations') }] as const).map(field => <label key={field.key}>{field.label}<input type="number" min="0" max="100" step="1" value={counts[field.key]} onChange={event => setCounts(current => ({ ...current, [field.key]: event.target.value }))} /></label>)}</div>{!preview && summary && <label className={styles.checkbox}><input type="checkbox" checked={quoteCredits} onChange={event => setQuoteCredits(event.target.checked)} />{t('试算时使用已确认的国内 / 国外额度（自选额度不抵扣）', 'Apply confirmed domestic / international credits (choice credits excluded)')}</label>}<div className={styles.quote} aria-live="polite">{estimate ? <><span>{t('论文费用', 'Paper fee')} {formatCny(estimate.subtotalCents)} − {t('多篇优惠', 'discount')} {formatCny(estimate.discountCents)} + Word {formatCny(estimate.translationCents)}</span><strong>{t('预计', 'Estimate')} {formatCny(estimate.totalCents)}</strong></> : <p role="alert">{t('请填写 0–100 的整数，国内和国外合计不超过 100 篇。', 'Enter whole counts from 0–100; combined retrievals must not exceed 100.')}</p>}</div><p className={styles.note}>{t('仅为费用试算，不创建订单或扣款。默认不抵扣未确认的赠送额度。', 'Estimate only. No order or charge. Unconfirmed credits are not applied.')}</p></details>
+        <div className={styles.sectionHeading}><div><h2 id="deliveries-title">{t('论文与交付', 'Papers & files')}</h2><p className={styles.muted}>{t('选择具体论文，查看申请进度和交付文件。', 'Select papers, track requests and access delivered files.')}</p></div></div>
+        <DocumentServicePanel key={user?.id ?? 'guest'} visible={activeSection === 'account-deliveries'} credits={summary ? { domestic: summary.domestic_credits, international: summary.international_credits } : undefined} onPreviewSubmit={recordPreview} />
+        {displayDeliveries.length ? <div className={styles.deliveries}>{displayDeliveries.map(item => <details className={styles.delivery} key={item.id}><summary><div><span className={styles.badge}>{item.submitted ? t('本页演示申请', 'Local demo request') : t('示例交付', 'Example delivery')}</span><h3>{item.submitted || zh ? item.title : item.state === 'pdf' ? 'PDF delivery format example' : item.state === 'word' ? 'Chinese Word delivery format example' : 'Request progress example'}</h3><p>{item.region === 'domestic' ? t('国内论文', 'Domestic paper') : t('国外论文', 'International paper')}{item.translation ? t(' · 含中文 Word', ' · Chinese Word included') : ''}</p></div><span className={styles.deliveryState}>{item.state === 'checking' ? t('核验中（示例）', 'Checking (example)') : item.state === 'pdf' ? t('PDF 示例可下载', 'PDF sample available') : t('Word 示例可下载', 'Word sample available')}<span className={styles.detailHint}>{t('展开详情', 'View details')} ↓</span></span></summary><div className={styles.deliveryDetail}>{item.doi && <p>DOI: {item.doi}</p>}<ol className={styles.progress}><li>{t('已记录申请（示例）', 'Request recorded (example)')}</li><li>{item.state === 'checking' ? t('正在检查全文可读性（示例）', 'Checking readable full text (example)') : t('文件格式核验完成（示例）', 'File format checked (example)')}</li><li>{item.state === 'checking' ? t('待核验后确认费用；此演示不会继续处理', 'Price confirmation follows checking; this demo does not process requests') : t('可查看与下载自拟示例文件', 'View or download the authored sample file')}</li></ol><p className={styles.note}>{t('示例报价', 'Example quote')} {formatCny(item.cents)} · {t('未收款，未产生真实订单', 'No payment or real order')}</p>{item.state !== 'checking' && <div className={styles.actions}><a className={styles.secondary} href={`${process.env.NEXT_PUBLIC_BASE_PATH || ''}${item.state === 'pdf' ? '/demo/paper-delivery-sample.pdf' : '/demo/paper-translation-sample.docx'}`} download>{item.state === 'pdf' ? t('下载 PDF 示例文件', 'Download sample PDF') : t('下载 Word 示例文件', 'Download sample Word')}</a></div>}</div></details>)}</div> : null}
       </section>
-
       <section className={styles.section} id="account-plans" hidden={activeSection !== 'account-plans'} aria-labelledby="plans-title">
         <div className={styles.sectionHeading}><h2 id="plans-title">{t('会员方案', 'Membership plans')}</h2><span className={styles.muted}>{t('首批用户试行价', 'Introductory pricing')}</span></div>
         <VibePayPanel key={user?.id ?? 'signed-out'} plan={plan} adminAccess={adminAccess} visible={activeSection === 'account-plans'} onChanged={() => setAttempt(value => value + 1)} />
         <MembershipPayments key={user?.id ?? 'signed-out'} onChanged={() => setAttempt(value => value + 1)} />
       </section>
-
       <section className={styles.section} id="account-invite" hidden={activeSection !== 'account-invite'} aria-labelledby="invite-title"><div className={styles.sectionHeading}><h2 id="invite-title">{t('邀请同行', 'Invite a colleague')}</h2><span className={styles.badge}>{!preview && summary?.enabled && summary.referral_enabled ? t('已开放', 'Available') : t('准备中', 'In preparation')}</span></div><p className={styles.muted}>{t('把好用的阅读方式分享给同行。以下奖励须由服务端核验，演示不会发放奖励。', 'Share your reading workflow with a colleague. Rewards require server verification; previews issue no rewards.')}</p><ol className={styles.inviteRules}><li>{t('受邀新账号完成邮箱验证并首次真实使用后，邀请人获 3 天 Pro。', 'After a new invitee verifies their email and first uses the service, the inviter gets 3 days of Pro.')}</li><li>{t('受邀账号首次付费后，邀请人再获 1 篇国内或国外自选下载额度。', 'After the invitee’s first payment, the inviter gets 1 domestic or international paper credit.')}</li><li>{t('每位邀请人每月最多奖励 5 位有效受邀人；不重复发奖，自邀无效，不能更换邀请人。', 'At most 5 valid invitees are rewarded each month. Duplicate and self-invites are excluded; the inviter cannot be changed.')}</li></ol>{!preview && summary?.enabled && summary.referral_enabled && summary.referral_code && <div className={styles.referral}><code>{referralLink}</code><button type="button" className={styles.secondary} onClick={async () => { try { await navigator.clipboard.writeText(referralLink); setCopied('yes') } catch { setCopied('no') } }}>{t('复制邀请链接', 'Copy invitation link')}</button>{copied && <p role="status">{copied === 'yes' ? t('已复制邀请链接。', 'Invitation link copied.') : t('复制失败，可选中上方文字手动复制。', 'Copy failed. Select the code above to copy manually.')}</p>}</div>}</section>
       <footer className={styles.footer}><Link href="/favorites/">{t('查看我的收藏', 'View favorites')} →</Link><Link href="/settings/">{t('偏好设置', 'Preferences')} →</Link></footer>
     </main>

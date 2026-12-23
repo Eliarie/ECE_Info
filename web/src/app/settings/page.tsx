@@ -17,8 +17,9 @@ export default function SettingsPage() {
   const pageNames = zh ? ['每周速览', '全部文章', '我的收藏', '专题研究'] : ['Weekly digest', 'All articles', 'Favorites', 'Topic research']
   return <div className="min-h-screen bg-gray-50">
     <SiteHeader active="settings" />
-    <main className="settings-main">
-      <div className="settings-intro"><p>{zh ? '个人中心' : 'Personal space'}</p><h1>{zh ? '账号与设置' : 'Account and settings'}</h1><span>{zh ? '让这里更符合你的阅读习惯。' : 'Make this space fit your reading habits.'}</span></div>
+    <main id="main-content" tabIndex={-1} className="settings-main">
+      <header className="page-heading"><h1>{zh ? '账号与设置' : 'Account and settings'}</h1><p>{zh ? '管理登录、默认首页和界面语言。' : 'Manage sign-in, your start page and the interface language.'}</p></header>
+      <section id="account" className="settings-panel scroll-mt-40" aria-label={zh ? '我的账号' : 'My account'}><AccountButton language={preferences.language} embedded /></section>
       <section className="settings-panel" aria-labelledby="preferences-title">
         <h2 id="preferences-title">{zh ? '阅读偏好' : 'Reading preferences'}</h2>
         <form onSubmit={(event) => { event.preventDefault(); setStatus(preferences.save(language, startPage) ? 'saved' : 'error') }}>
@@ -36,7 +37,6 @@ export default function SettingsPage() {
           </div>
         </form>
       </section>
-      <section id="account" className="settings-panel scroll-mt-40" aria-label={zh ? '我的账号' : 'My account'}><AccountButton language={preferences.language} embedded /></section>
     </main>
   </div>
 }

@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import Link from 'next/link'
 import { browserClient as supabase, publicBrowserClient } from '@/lib/browserClient'
 import SiteHeader from '@/components/SiteHeader'
+import PaperRequestAction from '@/components/PaperRequestAction'
 import { useAccount } from '@/components/AccountProvider'
 import LandingPreference from '@/components/LandingPreference'
 import { usePlanPreview } from '@/components/PlanPreviewProvider'
@@ -383,7 +384,14 @@ function WeeklyPage() {
     <div className="min-h-screen reading-page">
       <SiteHeader active="weekly" bookmarkCount={bookmarks.size} />
 
-      <main className="digest-main digest-main-with-directory">
+      <main id="main-content" tabIndex={-1} className="digest-main digest-main-with-directory">
+        <header className="digest-intro page-heading">
+          <div>
+            <h1>{displayLanguage === 'zh' ? '每周研究速览' : 'Weekly research digest'}</h1>
+            {digest && <p>{formatPeriod(digest.week_start, digest.week_end, displayLanguage)}<span aria-hidden="true"> · </span>{(viewingLatest ? text.digestCount : text.digestCountPast)(digest.article_count || orderedArticles.length)}</p>}
+          </div>
+          {digest && <div>{periodControls}</div>}
+        </header>
         {loading ? (
           <div className="py-24 text-center text-sm text-gray-400">{text.loading}</div>
         ) : !hasSupabaseEnv ? (
@@ -403,13 +411,6 @@ function WeeklyPage() {
           </div>
         ) : (
           <>
-            <header className="digest-intro">
-              <div>
-                <h1>{displayLanguage === 'zh' ? '每周研究速览' : 'Weekly research digest'}</h1>
-                <p>{formatPeriod(digest.week_start, digest.week_end, displayLanguage)}<span aria-hidden="true"> · </span>{(viewingLatest ? text.digestCount : text.digestCountPast)(digest.article_count || orderedArticles.length)}</p>
-              </div>
-              <div>{periodControls}</div>
-            </header>
             {preview.enabled && <div className="digest-access-note" data-preview-access={preview.plan}>
               <p>{fullDigest ? (displayLanguage === 'zh' ? '完整阅读：本期解读、论文要点与历史周报。' : 'Full access: the overview, paper findings and past issues.') : (displayLanguage === 'zh' ? '免费阅读：文献摘要、来源与原文链接。完整解读和往期周报属于 Plus 权益。' : 'Free access: abstracts, sources and original links. Full digests and past issues are Plus benefits.')}</p>
               {preview.plan === 'topic' && <Link href="/research/">{displayLanguage === 'zh' ? '进入主题追踪' : 'Open topic tracking'} <span aria-hidden="true">→</span></Link>}
@@ -579,6 +580,7 @@ function WeeklyPage() {
                                 {core && <p><span className="digest-point-label">{text.digestCore}</span>{core}</p>}
                                 {result && <p><span className="digest-point-label digest-result-label">{text.digestResult}</span>{result}</p>}
                               </div> : <p className="digest-paper-empty">{displayLanguage === 'zh' ? '暂无摘要 · 点标题看原文' : 'No abstract · open the title for the source'}</p>}
+                              {h.article?.module === 'research_frontier' && <PaperRequestAction paper={{ title: title, doi: h.article.doi, source: h.article.source_url, region: h.article.region }} language={displayLanguage} />}
                             </article>
                           )
                         })}

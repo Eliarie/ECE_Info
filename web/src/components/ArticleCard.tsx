@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { UI_TEXT } from '@/lib/i18n'
 import type { Article, DisplayLanguage } from '@/lib/types'
+import PaperRequestAction from './PaperRequestAction'
 
 interface Props {
   article: Article
@@ -65,7 +66,7 @@ export default function ArticleCard({ article, bookmarked, onToggleBookmark, boo
         </button>
       </div>
 
-      <div className="flex items-center gap-2 mt-2 text-xs text-gray-400">
+      <div className="flex flex-wrap items-center gap-2 mt-2 text-xs text-gray-500">
         <span>{article.source_name}</span>
         {date && <><span>·</span><span>{date}</span></>}
         {article.authors?.length > 0 && (
@@ -93,6 +94,7 @@ export default function ArticleCard({ article, bookmarked, onToggleBookmark, boo
       ) : (
         <p className="mt-2 text-xs text-gray-400 italic">{text.noAbstract}</p>
       )}
+      {article.module === 'research_frontier' && <PaperRequestAction paper={{ title, doi: article.doi, source: article.source_url, region: article.region }} language={language} />}
     </div>
   )
 }

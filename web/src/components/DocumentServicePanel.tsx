@@ -1,11 +1,14 @@
 'use client'
 
 import Link from 'next/link'
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { createClient } from '@supabase/supabase-js'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { browserClient } from '@/lib/browserClient'
 import { DOCUMENT_BUCKET, DOCUMENT_MAX_BYTES, canDownloadDocument, documentPath, documentServiceError, signedDocumentDownload, type DocumentKind, type DocumentRequest } from '@/lib/documentDelivery'
 import { useAccount } from './AccountProvider'
 import { usePlanPreview } from './PlanPreviewProvider'
+import { removePaperDraft, usePaperDrafts, type PaperDraft } from '@/lib/paperDrafts'
+import PaperApplicationList from './PaperApplicationList'
 import styles from './DocumentServicePanel.module.css'
 
 const statusLabels: Record<DocumentRequest['status'], string> = {
@@ -100,25 +103,23 @@ function RequestItem({ request, admin, enabled, refresh }: { request: DocumentRe
   </article>
 }
 
-export default function DocumentServicePanel() {
+export default function DocumentServicePanel({ visible, credits, onPreviewSubmit }: { visible: boolean; credits?: { domestic: number; international: number }; onPreviewSubmit: (drafts: PaperDraft[]) => void }) {
   const { user } = useAccount()
   const preview = usePlanPreview()
+  const drafts = usePaperDrafts()
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [enabled, setEnabled] = useState(false)
   const [isAdmin, setIsAdmin] = useState(false)
   const [adminView, setAdminView] = useState(false)
   const [requests, setRequests] = useState<DocumentRequest[]>([])
-  const [title, setTitle] = useState('')
-  const [doi, setDoi] = useState('')
-  const [source, setSource] = useState('')
-  const [region, setRegion] = useState<'domestic' | 'international'>('international')
-  const [translate, setTranslate] = useState(false)
   const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState('')
-  const [success, setSuccess] = useState('')
+  const [errors, setErrors] = useState<{ title: string; reason: string }[]>([])
+  const [submitted, setSubmitted] = useState(0)
   const loadVersion = useRef(0)
+  const sending = useRef(false)
+
   const refresh = useCallback(async () => {
-    if (!browserClient || !user || preview.enabled) return
+    if (!browserClient || !user || preview.enabled || !visible) return
     const version = ++loadVersion.current
     setState('loading')
     try {
@@ -128,43 +129,89 @@ export default function DocumentServicePanel() {
       ])
       if (service.error || admin.error || list.error || typeof service.data?.enabled !== 'boolean' || typeof admin.data !== 'boolean' || !Array.isArray(list.data)) throw new Error('Service unavailable')
       if (version !== loadVersion.current) return
-      setEnabled(service.data.enabled); setIsAdmin(admin.data); setRequests(list.data as DocumentRequest[]); setState('ready')
-    } catch { if (version === loadVersion.current) setState('error') }
-  }, [user, preview.enabled, adminView])
+      setEnabled(service.data.enabled)
+      setIsAdmin(admin.data)
+      setRequests(list.data as DocumentRequest[])
+      setState('ready')
+    } catch {
+      if (version === loadVersion.current) setState('error')
+    }
+  }, [user, preview.enabled, adminView, visible])
   useEffect(() => { void refresh(); return () => { loadVersion.current++ } }, [refresh])
-  async function submit(event: FormEvent) {
-    event.preventDefault()
-    if (!browserClient || !user || !enabled || submitting) return
-    setSubmitting(true); setError(''); setSuccess('')
+
+  const canSubmit = preview.enabled || (state === 'ready' && enabled && !!user?.email_confirmed_at)
+  async function submit() {
+    if (!canSubmit || sending.current || !drafts.length) return
+    if (preview.enabled) {
+      onPreviewSubmit(drafts)
+      setSubmitted(drafts.length)
+      drafts.forEach(draft => removePaperDraft(draft.key))
+      return
+    }
+    if (!browserClient || !user) return
+    sending.current = true
+    setSubmitting(true)
+    setErrors([])
+    setSubmitted(0)
+    const failed: { title: string; reason: string }[] = []
+    let complete = 0
     try {
-      const result = await browserClient.rpc('create_document_request', { p_title: title.trim(), p_doi: doi.trim() || null, p_source_url: source.trim() || null, p_region: region, p_translate: translate })
-      if (result.error) throw result.error
-      setTitle(''); setDoi(''); setSource(''); setSuccess(`申请已保存。编号 ${result.data}。相同申请会合并，不重复创建。`)
+      for (const draft of drafts) {
+        try {
+          const { data, error } = await browserClient.auth.getSession()
+          if (error || data.session?.user.id !== user.id) {
+            failed.push({ title: draft.title, reason: '登录已变化。请重新登录，再提交剩余论文。' })
+            break
+          }
+          // Pin each submission to the checked account if another tab signs out.
+          const token = data.session.access_token
+          const client = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { accessToken: async () => token })
+          const result = await client.rpc('create_document_request', {
+            p_title: draft.title, p_doi: draft.doi, p_source_url: draft.source, p_region: draft.region, p_translate: draft.translate,
+          }).abortSignal(AbortSignal.timeout(12000))
+          if (result.error || typeof result.data !== 'string') throw result.error ?? new Error('Missing request ID')
+          removePaperDraft(draft.key)
+          complete++
+        } catch (issue) {
+          const reason = documentServiceError(issue)
+          failed.push({ title: draft.title, reason })
+          if (/最多|已达|暂未开放|登录/.test(reason)) break
+        }
+      }
+      setErrors(failed)
+      setSubmitted(complete)
       await refresh()
-    } catch (err) { setError(documentServiceError(err)) } finally { setSubmitting(false) }
+    } finally {
+      sending.current = false
+      setSubmitting(false)
+    }
   }
-  if (preview.enabled) return null
-  if (!user) return <div className={styles.notice}><p>登录后提交论文申请，在账号中查看进度与已交付文件。</p><Link href="/settings/#account" className={styles.link}>登录 / 注册</Link></div>
   return <div className={styles.panel}>
-    <div className={styles.heading}><h3>我的论文申请</h3><button type="button" className={styles.button} disabled={state === 'loading'} onClick={() => void refresh()}>刷新进度</button></div>
-    {isAdmin && <div className={styles.tabs} role="group" aria-label="申请范围"><button type="button" className={!adminView ? styles.primary : styles.button} aria-pressed={!adminView} onClick={() => setAdminView(false)}>我的申请</button><button type="button" className={adminView ? styles.primary : styles.button} aria-pressed={adminView} onClick={() => setAdminView(true)}>管理全部申请</button></div>}
-    {state === 'loading' && <p role="status" className={styles.note}>正在读取申请与服务状态…</p>}
-    {state === 'error' && <div role="alert" className={styles.notice}><p>论文服务暂时无法连接，已有记录没有被删除。</p><button type="button" className={styles.button} onClick={() => void refresh()}>重试</button></div>}
-    {state === 'ready' && <>
-      {!enabled && <p className={styles.notice}>论文服务暂未开放。现有记录保留，申请与私有文件下载会在服务开放后恢复。</p>}
-      {!adminView && enabled && <form className={styles.form} onSubmit={submit}>
-        <h3>申请查找论文 / 中文 Word</h3>
-        <label>论文标题<input required minLength={3} maxLength={400} value={title} onChange={event => setTitle(event.target.value)} /></label>
-        <div className={styles.fields}><label>DOI（选填）<input maxLength={200} value={doi} onChange={event => setDoi(event.target.value)} placeholder="10.1234/example" pattern="10\.[0-9]{4,9}/\S+" /></label><label>来源链接（选填）<input type="url" pattern="https?://.+" maxLength={2000} value={source} onChange={event => setSource(event.target.value)} placeholder="https://…" /></label></div>
-        <label>论文来源<select value={region} onChange={event => setRegion(event.target.value as typeof region)}><option value="domestic">国内论文</option><option value="international">国外论文</option></select></label>
-        <label className={styles.checkbox}><input type="checkbox" checked={translate} onChange={event => setTranslate(event.target.checked)} />本篇为英文，同时申请中文可编辑 Word（加 ¥1.00）</label>
-        <p className={styles.note}>单篇参考 {money((region === 'domestic' ? 99 : 199) + (translate ? 100 : 0))}。国内原文 ¥0.99，国外原文 ¥1.99；公开全文免获取费。实际费用待核验，同一订单获取付费论文满 2 篇可九折，翻译不打折。此处按篇提交申请，不生成多篇结算订单。</p>
-        <p className={styles.note}>成功找到并核验文件后才进入收款环节；支付尚未接入，当前不收款、不扣额度。Word 为 AI 翻译，不含人工逐句校对，当前由站方整理上传，并非提交后自动生成。最多同时 3 篇待处理，每日最多申请 10 篇。</p>
-        <button type="submit" className={styles.primary} disabled={submitting || title.trim().length < 3}>{submitting ? '正在提交…' : '提交申请（不收费）'}</button>
-      </form>}
-      {requests.length === 0 ? <p className={styles.notice}>{adminView ? '目前没有待查看的论文申请。' : '你还没有论文申请。可以填写上方表单，公开来源仍可免费查阅。'}</p> : requests.map(request => <RequestItem key={request.id} request={request} admin={adminView && isAdmin} enabled={enabled} refresh={refresh} />)}
-    </>}
-    {error && <p role="alert" className={styles.error}>{error}</p>}{success && <p role="status" className={styles.note}>{success}</p>}
-    <p className={styles.note}>显示最近 100 条申请。文件仅向申请账号授权，下载链接有效 60 秒。重复下载不计费、不扣额度。公开论文来源链接仍可直接访问。</p>
+    {!preview.enabled && user && state === 'ready' && !enabled && <div className={styles.paused} role="status">
+      <strong>论文服务暂停</strong><p>现在可以选论文、估算费用和查看历史申请。开放后可提交清单。</p>
+    </div>}
+    {!preview.enabled && user && state === 'error' && <div role="alert" className={styles.paused}>
+      <strong>暂时无法读取申请</strong><button type="button" className={styles.textAction} onClick={() => void refresh()}>重试</button>
+    </div>}
+    {preview.enabled && <p role="status" className={styles.note}>本地演示 · 可试填申请和下载格式样例。</p>}
+    <section className={styles.history} aria-labelledby="paper-history-title">
+      <div className={styles.heading}>
+        <h3 id="paper-history-title">{adminView ? '全部论文申请' : '申请进度'}</h3>
+        {user && !preview.enabled && <div className={styles.actions}>
+          {isAdmin && <button type="button" className={styles.button} aria-pressed={adminView} disabled={submitting} onClick={() => { setState('loading'); setRequests([]); setAdminView(!adminView) }}>{adminView ? '返回我的申请' : '管理全部申请'}</button>}
+          <button type="button" className={styles.textAction} disabled={state === 'loading' || submitting} onClick={() => void refresh()}>刷新进度</button>
+        </div>}
+      </div>
+      {preview.enabled ? null : !user ? <p className={styles.note}><Link href="/settings/?from=papers#account" className={styles.link}>登录查看历史申请</Link></p>
+        : state === 'loading' ? <p role="status" className={styles.note}>正在读取申请与服务状态…</p>
+        : state === 'ready' && (requests.length === 0 ? <p className={styles.note}>{adminView ? '暂无申请记录。' : enabled ? '暂无申请。可以从下方选择论文。' : '暂无申请记录。'}</p>
+          : requests.map(request => <RequestItem key={request.id} request={request} admin={adminView && isAdmin} enabled={enabled} refresh={refresh} />))}
+    </section>
+    {!adminView && <PaperApplicationList drafts={drafts} credits={credits} canSubmit={canSubmit} signIn={!preview.enabled && !user} submitting={submitting} onSubmit={() => void submit()} />}
+    {submitted > 0 && <p role="status" className={styles.note}>{preview.enabled ? `已加入 ${submitted} 篇演示申请。` : `已提交 ${submitted} 篇。可在「申请进度」查看。`}</p>}
+    {errors.length > 0 && <div role="alert" className={styles.error}>
+      <p>未提交的论文仍在清单中。</p>
+      <ul>{errors.map(item => <li key={item.title}>{item.title} · {item.reason}</li>)}</ul>
+    </div>}
   </div>
 }
