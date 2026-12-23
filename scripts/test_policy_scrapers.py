@@ -59,6 +59,37 @@ class BrookingsListingTests(unittest.TestCase):
         )
 
 
+class OmepListingTests(unittest.TestCase):
+    def test_uses_detail_title_and_matching_card_date(self):
+        base = "https://www.omepworld.org"
+        post_path = "/blog_posts_Play.html"
+        pages = {
+            "/news.html": '<a href="https://other.example/news_post_External.html">Read more</a>',
+            "/blog.html": f"""
+                <div class="card"><small>April 22, 2026</small>
+                  <h5 class="card-title">Wrong title</h5><a href="{post_path}">Read more</a></div>
+                <div class="card"><small>May 28, 2026</small>
+                  <h5 class="card-title">Play in early childhood</h5><a href="{post_path}">Read more</a></div>
+                <a href="blog_posts_Play_FR.html">Français</a>
+            """,
+            post_path: """<article><h1>Play in early childhood</h1>
+                <p>Daily opportunities to play can help young children build social connections.</p></article>""",
+        }
+
+        def response(url, **kwargs):
+            path = url.removeprefix(base)
+            return SimpleNamespace(url=url, content=pages[path], status_code=200, raise_for_status=lambda: None)
+
+        with mock.patch.object(fetch_policy, "safe_get", side_effect=response):
+            articles = fetch_policy.scrape_omep()
+
+        self.assertEqual(len(articles), 1)
+        self.assertEqual(articles[0]["source_url"], base + post_path)
+        self.assertEqual(articles[0]["title_original"], "Play in early childhood")
+        self.assertEqual(articles[0]["published_at"], "2026-05-28")
+        self.assertIn("social connections", articles[0]["abstract_original"])
+
+
 class DomesticPolicyFilterTests(unittest.TestCase):
     def test_unrelated_domestic_notice_is_rejected(self):
         self.assertFalse(

@@ -649,24 +649,58 @@ def scrape_harvard() -> list[dict]:
 
 
 def scrape_omep() -> list[dict]:
-    """世界学前教育组织 OMEP（omepworld.org）。旧地址 omep.org 已是无关机构。"""
-    resp = safe_get(
-        "https://omepworld.org/wp-json/wp/v2/posts",
-        params={"per_page": 20, "_fields": "date_gmt,link,title,excerpt"},
-        headers=HEADERS, timeout=20,
-    )
-    resp.raise_for_status()
-    return [
-        make_article(
-            title=strip_tags((post.get("title") or {}).get("rendered")),
-            source_name="OMEP", source_url=post.get("link"),
+    """世界学前教育组织新版官网的英文新闻与博客。"""
+    base = "https://www.omepworld.org"
+    headers = {"User-Agent": "ECE-Info/1.0 (+https://ecepaper.siyan.me)"}
+    listing_dates: dict[str, dict[str, str]] = {}
+    for section in ("news", "blog"):
+        try:
+            listing = safe_get(f"{base}/{section}.html", headers=headers, timeout=20)
+            listing.raise_for_status()
+        except requests.RequestException as exc:
+            print(f"  [WARN] OMEP 栏目不可用: {section} ({type(exc).__name__})")
+            continue
+        soup = BeautifulSoup(listing.content, "html.parser")
+        for link in soup.find_all("a", href=True):
+            target = urlparse(urljoin(listing.url, link["href"]))
+            if target.hostname not in {"www.omepworld.org", "omepworld.org"}:
+                continue
+            if not re.fullmatch(rf"/{section}_posts?_[\w-]+\.html", target.path, re.I):
+                continue
+            if re.search(r"_(?:fr|es)\.html$", target.path, re.I):
+                continue
+            dates = listing_dates.setdefault(base + target.path, {})
+            card = link.find_parent(class_="card")
+            if card:
+                heading = card.select_one(".card-title")
+                stamp = card.select_one("small")
+                date = parse_english_date(stamp.get_text(" ", strip=True)) if stamp else None
+                if heading and date:
+                    dates[norm_title_key(heading.get_text(" ", strip=True))] = date
+
+    articles = []
+    for url, dates in listing_dates.items():
+        try:
+            response = safe_get(url, headers=headers, timeout=15)
+            response.raise_for_status()
+        except requests.RequestException as exc:
+            print(f"  [WARN] OMEP 详情不可用: {url} ({type(exc).__name__})")
+            continue
+        soup = BeautifulSoup(response.content, "html.parser")
+        heading = soup.select_one("main h1, article h1")
+        if not heading:
+            continue
+        title = clean_text(heading.get_text(" ", strip=True))
+        detail = extract_detail(response.content, response.url, title)
+        article = make_article(
+            title=title, source_name="OMEP", source_url=url,
             module="research_practice", region="international",
-            published_at=normalize_date(post.get("date_gmt")),
-            abstract=strip_tags((post.get("excerpt") or {}).get("rendered")) or None,
-            trusted_scope=True,
+            published_at=detail["published_at"] or dates.get(norm_title_key(title)),
+            abstract=detail["abstract"], trusted_scope=True,
         )
-        for post in resp.json() if isinstance(post, dict) and post.get("link")
-    ]
+        article["_detail"] = {"status": response.status_code, **detail}
+        articles.append(article)
+    return articles
 
 
 # ---------------------------------------------------------------------------
@@ -790,7 +824,7 @@ def process_source(name: str, candidates: list[dict], existing: ExistingIndex, d
     rows = []
     for article in queue:
         try:
-            detail = fetch_detail(article["source_url"], article["title_original"])
+            detail = article.get("_detail") or fetch_detail(article["source_url"], article["title_original"])
         except Exception as e:
             detail = {"status": None, "error": type(e).__name__}
         time.sleep(DETAIL_SLEEP_SECONDS)
