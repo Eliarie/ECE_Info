@@ -41,7 +41,8 @@ async function check(name,fn) { await owner(); await fn(); passed++; console.log
     'supabase/migrations/20261129120000_add_manual_membership_payments.sql','supabase/migrations/20261129121000_pin_payment_calendar_timezone.sql',
     'supabase/migrations/20261129130000_add_vibe_pay_entitlements.sql',
     'supabase/migrations/20261123092000_add_document_delivery.sql',
-    'supabase/migrations/20261209110000_add_site_admin_access.sql']) {
+    'supabase/migrations/20261209110000_add_site_admin_access.sql',
+    'supabase/migrations/20261223060000_restore_trial_after_payment_lookup.sql']) {
     let source=fs.readFileSync(file,'utf8')
     if(file.endsWith('20261123091000_add_topic_tracking.sql')) source=source.replace(/decode\('[a-f0-9]{64}','hex'\)/g,`decode('${jobHash}','hex')`)
     await db.exec(source)
@@ -212,6 +213,41 @@ async function check(name,fn) { await owner(); await fn(); passed++; console.log
   await check('entitlement attestation never fabricates a payment order or first-paid invitation reward',async()=>{
     assert.equal(await count('membership_payment_requests'),0);assert.equal(await count('membership_events'),0);assert.equal(await count('membership_referrals'),0)
     const rows=(await q("select proname,proconfig from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and proname in ('sync_my_vibe_pay_entitlement','get_vibe_pay_status','list_vibe_pay_checks')")).rows;assert.equal(rows.length,3);assert.ok(rows.every(row=>row.proconfig.includes('search_path=""')))
+  })
+  await check('checkout first preserves the registration trial, existing purchase and referral code',async()=>{
+    await q("update public.commerce_settings set trial_eligible_from=now()-interval '10 days'")
+    await q('insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())',[id(12),'checkout-first@example.com'])
+    const expectedTrial = await scalar("select to_jsonb(created_at+interval '3 days') from auth.users where id=$1",[id(12)])
+    await as(12)
+    await sync(input('PURCHASE_REQUIRED'))
+    await sync(input('ALLOW',{product:PLUS}))
+    const before = await scalar('select public.get_membership_summary()')
+    assert.equal(before.plan,'weekly')
+    assert.equal(before.trial_expires_at,null)
+    const after = await scalar('select public.initialize_membership()')
+    assert.equal(after.plan,'topic')
+    assert.equal(after.trial_expires_at,expectedTrial)
+    assert.equal(after.referral_code,before.referral_code)
+    assert.equal((await scalar("select public.get_readable_weekly_digest('2026-11-16')")).access,'full')
+    assert.deepEqual(await scalar('select public.initialize_membership()'),after)
+    await owner()
+    assert.equal(await scalar('select vibe_weekly_expires_at=$2::timestamptz from public.account_memberships where user_id=$1',[id(12),until]),true)
+    assert.equal(await scalar("select count(*)::int from public.membership_events where user_id=$1 and kind='trial'",[id(12)]),1)
+  })
+  await check('checkout first cannot restart an expired trial or qualify an older account',async()=>{
+    for(const [number,days] of [[13,5],[14,15]]) {
+      await owner()
+      await q("insert into auth.users(id,email,created_at,email_confirmed_at) values($1,$2,now()-make_interval(days=>$3),now())",
+        [id(number),`older-${number}@example.com`,days])
+      const expectedTrial = await scalar("select to_jsonb(created_at+interval '3 days') from auth.users where id=$1",[id(number)])
+      await as(number)
+      await sync(input('PURCHASE_REQUIRED'))
+      const summary = await scalar('select public.initialize_membership()')
+      assert.equal(summary.plan,'free')
+      assert.equal(summary.trial_remaining_days,0)
+      if (number===13) assert.equal(summary.trial_expires_at,expectedTrial)
+      else assert.equal(summary.trial_expires_at,null)
+    }
   })
   console.log(JSON.stringify({passed,environment:'synthetic isolated PGlite; no production, funds, provider callbacks or multi-connection concurrency'}))
 })().catch(error=>{console.error(error);process.exitCode=1}).finally(()=>db.close())
