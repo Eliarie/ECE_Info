@@ -155,10 +155,9 @@ export default function MembershipPayments({ onChanged }: { onChanged: () => voi
   // While manual QR payment is closed, only admins and people with existing
   // records need this panel; everyone else sees the Alipay membership alone.
   if (!preview && !error && (!user || !status || (!status.enabled && !status.admin && (loading || total === 0)))) return null
-  return <div className={styles.panel}>
-    <header><h3>{language === 'en' ? 'Payment & membership records' : '扫码购买与开通记录'}</h3><p className={styles.subtle}>Plus ¥5.99 / 月 · Pro ¥9.99 / 月。核验后立即生效，从现有较晚截止日顺延 1 个自然月；到期后自动按剩余权益切换，不自动扣款。时间均为北京时间（UTC+8）。</p></header>
-    {preview ? <p className={styles.notice}>本地预览不创建真实付款申请。正式站登录后可扫码购买并查询核验结果。</p> : <>
-      {status && !status.enabled && <p className={styles.notice}>扫码购买暂未开放。已有付款记录仍可查询；请勿提前付款。</p>}
+  const content = <>
+    {status?.enabled && <header><h3>{language === 'en' ? 'Manual payment' : '人工扫码购买'}</h3><p className={styles.subtle}>Plus ¥5.99 / 月 · Pro ¥9.99 / 月。人工核验后开通，到期后可手动续费。</p></header>}
+    {preview ? <p className={styles.notice}>本地预览不创建付款申请。</p> : <>
       {!status && !error && <p role="status">正在查询收款服务…</p>}
       {!user ? <Link className={styles.button} href="/settings/#account">登录后选择方案与付款方式</Link> : !user.email_confirmed_at ? <p className={styles.notice}>请先完成邮箱验证，再创建付款申请。</p> : status?.enabled && <form className={styles.purchase} onSubmit={create}>
         <label>购买方案<select value={plan} disabled={busy} onChange={event => setPlan(event.target.value as 'weekly' | 'topic')}><option value="weekly">Plus · ¥5.99 · 1个月</option><option value="topic">Pro · ¥9.99 · 1个月</option></select></label>
@@ -174,5 +173,10 @@ export default function MembershipPayments({ onChanged }: { onChanged: () => voi
       {error && <div role="alert" className={styles.error}>{error}<button type="button" className={styles.button} onClick={() => setRetry(value => value + 1)}>重新连接</button></div>}
     </>}
     <p className={styles.contact}>收款与售后联系：<a href={`mailto:${PAYMENT_CONTACT}`}>{PAYMENT_CONTACT}</a>。咨询时请提供申请编号与交易号，勿发送密码或银行卡资料。</p>
-  </div>
+  </>
+  if (status?.enabled) return <div className={styles.panel}>{content}</div>
+  return <div className={styles.panel}><details className={styles.record}>
+    <summary>{language === 'en' ? 'Manual payment history' : '历史人工收款记录'}</summary>
+    <div className={styles.recordBody}>{content}</div>
+  </details></div>
 }

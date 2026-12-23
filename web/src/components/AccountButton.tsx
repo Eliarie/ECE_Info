@@ -88,7 +88,9 @@ export default function AccountButton({ language, embedded = false, recoveryOnly
       if (mode === 'login') {
         const { error: issue } = await client.auth.signInWithPassword({ email: email.trim(), password })
         if (issue) report(issue)
-        else if (syncError) window.location.reload()
+        else if (embedded && new URLSearchParams(window.location.search).get('from') === 'plans') {
+          window.location.assign(`${process.env.NEXT_PUBLIC_BASE_PATH || ''}/account/#account-plans`)
+        } else if (syncError) window.location.reload()
       } else if (mode === 'signup') {
         const { data, error: issue } = await client.auth.signUp({
           email: email.trim(), password,

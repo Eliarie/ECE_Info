@@ -2,11 +2,17 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { browserClient } from '@/lib/browserClient'
+import { formatCny, PLAN_CATALOG, type MembershipPlan } from '@/lib/commerce'
 import { useAccount } from './AccountProvider'
 import { usePlanPreview } from './PlanPreviewProvider'
-import type { FulfilledVibeResult, VibeMembership, VibeTierState } from '@/lib/vibePayAccess'
+import { useSitePreferences } from './SitePreferences'
+import type { VibeMembership, VibeTierState } from '@/lib/vibePayAccess'
+import type { VibeTier } from '@/lib/vibePay'
+import plans from './AccountCenter.module.css'
 import styles from './MembershipPayments.module.css'
 
+const isStaticSite = Boolean(process.env.NEXT_PUBLIC_BASE_PATH)
+const planTiers = { weekly: 'plus', topic: 'pro' } as const
 type AuditRow = { id: string; account_email: string | null; account_id: string; product_id: string; plan: string; decision: string; valid_from: string | null; valid_until: string | null; checked_at: string; fulfilled_at: string | null; trace_id: string | null }
 const time = (value: string | null) => value ? new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) : '—'
 const PERIOD: Record<string, string> = { MONTH: '月卡', QUARTER: '季卡', YEAR: '年卡' }
@@ -35,7 +41,7 @@ function VibeAudit() {
     })()
     return () => { cancelled = true }
   }, [user, open, admin, search, offset, attempt])
-  return <details className={styles.record} onToggle={event => setOpen(event.currentTarget.open)}><summary>开通记录</summary><div className={styles.recordBody}>
+  return <details className={styles.record} onToggle={event => setOpen(event.currentTarget.open)}><summary>支付宝开通记录</summary><div className={styles.recordBody}>
     <p className={styles.subtle}>付款金额与交易号以支付宝账单为准。</p>
     {isAdmin && <div className={styles.actions}><button type="button" className={styles.button} onClick={() => { setAdmin(value => !value); setOffset(0); setRows([]) }}>{admin ? '只看我的权益记录' : '管理全部支付宝权益记录'}</button></div>}
     {admin && <form className={styles.search} onSubmit={event => { event.preventDefault(); setSearch(query.trim()); setOffset(0); setAttempt(value => value + 1) }}><label>搜索账号、记录编号或商品 ID<input type="search" maxLength={120} value={query} onChange={event => setQuery(event.target.value)} /></label><button type="submit" className={styles.button}>查询权益记录</button></form>}
@@ -47,13 +53,7 @@ function VibeAudit() {
   </div></details>
 }
 
-// Fallback text before the provider tier list loads; real prices always come
-// from the Alipay product configuration.
-const TIER_COPY = {
-  plus: { name: 'Plus', benefit: '完整阅读本期和历史周报。', from: '月卡 ¥5.99 起' },
-  pro: { name: 'Pro', benefit: '包含 Plus，另可追踪 3 个主题。', from: '月卡 ¥9.99 起' },
-} as const
-const isActive = (state: VibeTierState | undefined): state is FulfilledVibeResult =>
+const isActive = (state: VibeTierState | undefined): boolean =>
   !!state && 'decision' in state && state.decision === 'ALLOW' && state.fulfillment === 'confirmed'
 const FAILURE_TEXT: Record<string, string> = {
   fulfillment_pending: '支付宝权益已查询，本站开通尚待确认。请稍后刷新，不要重复付款。',
@@ -69,34 +69,36 @@ function validTier(value: unknown): value is VibeTierState {
   return row.decision !== 'ALLOW' || (row.fulfillment === 'confirmed' && typeof row.validUntil === 'string' && !!row.fulfilledAt)
 }
 
-function TierCard({ tier, state, other }: { tier: 'plus' | 'pro'; state: VibeTierState | undefined; other: VibeTierState | undefined }) {
-  const copy = TIER_COPY[tier]
-  const result = state && 'decision' in state ? state : null
+function TierPayment({ tier, state, other }: { tier: VibeTier; state: VibeTierState; other: VibeTierState | undefined }) {
+  const name = TIER_NAME[tier]
+  if ('reason' in state) return <p className={styles.subtle}>{FAILURE_TEXT[state.reason] ?? '暂时无法确认，请稍后刷新；请勿重复付款。'}</p>
   const active = isActive(state)
-  const coveredByPro = tier === 'plus' && isActive(other)
-  const ending = active && Date.parse(result!.validUntil!) - Date.now() <= RENEW_WINDOW_MS
-  const tiers = result?.options?.length ? result.options.map(option => `${PERIOD[option.durationPeriod] ?? option.displayName} ¥${option.price}`).join(' · ') : copy.from
-  return <article className={styles.tier} data-active={active || undefined}>
-    <h4>{copy.name}</h4>
-    <p className={styles.subtle}>{copy.benefit}</p>
-    <p>{tiers}</p>
-    {state && 'reason' in state && <p className={styles.subtle}>{FAILURE_TEXT[state.reason] ?? '暂时无法确认，请稍后刷新；请勿重复付款。'}</p>}
-    {active && <div className={styles.notice}><strong>{copy.name} 已开通</strong><p>有效期至 {time(result!.validUntil)}（北京时间）</p><p className={styles.subtle}>{ending ? '即将到期，到期后本页会出现付款按钮。' : '到期后可在本页续费，有效期内无需重复购买。'}</p></div>}
-    {!active && coveredByPro && <p className={styles.subtle}>你的 Pro 已包含 Plus 权益，无需单独购买。</p>}
-    {!active && !coveredByPro && result?.decision === 'PURCHASE_REQUIRED' && (result.purchaseUrl || result.purchaseQrCode
-      ? <>{tier === 'pro' && isActive(other) && <p className={styles.subtle}>开通 Pro 后，Plus 的有效期保持不变，不折算。</p>}
-        <div className={styles.actions}>{result.purchaseUrl && <a className={styles.primary} href={result.purchaseUrl}>手机支付宝付款</a>}{result.purchaseQrCode && <a className={styles.button} href={result.purchaseQrCode} target="_blank" rel="noopener noreferrer">电脑扫码付款</a>}</div></>
-      : <p className={styles.subtle}>{result.capabilityStatus === 'ENABLED' || result.capabilityStatus === 'DISABLED' ? '暂停新开通，已开通的会员不受影响。' : '即将开放购买。'}</p>)}
-    {!active && result?.decision === 'DENY' && <p className={styles.notice}>支付宝暂未确认会员权益。若已付款，请稍后刷新，勿重复付款。</p>}
-  </article>
+  if (active) {
+    const ending = Date.parse(state.validUntil!) - Date.now() <= RENEW_WINDOW_MS
+    return <div className={styles.notice}><strong>{name} 已开通</strong><p>有效期至 {time(state.validUntil)}（北京时间）</p><p className={styles.subtle}>{ending ? '即将到期，到期后本页会出现付款按钮。' : '到期后可在本页续费。'}</p></div>
+  }
+  if (tier === 'plus' && isActive(other)) return <p className={styles.subtle}>你的 Pro 已包含 Plus 权益。</p>
+  if (state.decision === 'DENY') return <p className={styles.notice}>支付宝暂未确认会员权益。若已付款，请稍后刷新，勿重复付款。</p>
+  if (!state.purchaseUrl && !state.purchaseQrCode) return <p className={styles.subtle}>{state.capabilityStatus === 'ENABLED' || state.capabilityStatus === 'DISABLED' ? '暂停新开通，已开通的会员权益继续有效。' : '即将开放购买。'}</p>
+  const extraOptions = state.options?.filter(option => option.durationPeriod !== 'MONTH') ?? []
+  return <>
+    {extraOptions.length > 0 && <p className={styles.subtle}>{extraOptions.map(option => `${PERIOD[option.durationPeriod] ?? option.displayName} ¥${option.price}`).join(' · ')}</p>}
+    {tier === 'pro' && isActive(other) && <p className={styles.subtle}>开通 Pro 后，现有 Plus 仍按原有效期计算。</p>}
+    <div className={styles.actions}>
+      {state.purchaseUrl && <a className={styles.primary} href={state.purchaseUrl} aria-label={`${name} 手机支付宝付款`}>手机支付宝付款</a>}
+      {state.purchaseQrCode && <a className={styles.button} href={state.purchaseQrCode} target="_blank" rel="noopener noreferrer" aria-label={`${name} 电脑扫码付款`}>电脑扫码付款</a>}
+    </div>
+  </>
 }
 
-export default function VibePayPanel({ adminAccess, onChanged }: { adminAccess: boolean; onChanged: () => void }) {
-  const { user } = useAccount(), { enabled: preview } = usePlanPreview()
+export default function VibePayPanel({ plan, adminAccess, visible, onChanged }: { plan?: MembershipPlan; adminAccess: boolean; visible: boolean; onChanged: () => void }) {
+  const { user } = useAccount(), { enabled: preview, setPlan } = usePlanPreview()
+  const { language } = useSitePreferences()
+  const t = (cn: string, en: string) => language === 'zh' ? cn : en
   const [result, setResult] = useState<VibeMembership | null>(null), [error, setError] = useState(''), [closed, setClosed] = useState(false), [busy, setBusy] = useState(false)
   const [refresh, setRefresh] = useState(0)
   useEffect(() => {
-    if (preview || adminAccess || !user || !browserClient) return
+    if (preview || !visible || isStaticSite || !user || !browserClient) return
     let cancelled = false
     setBusy(true); setError('')
     void (async () => {
@@ -122,28 +124,34 @@ export default function VibePayPanel({ adminAccess, onChanged }: { adminAccess: 
     return () => { cancelled = true }
     // onChanged updates the surrounding account summary; it must not create a loop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id, preview, adminAccess, refresh])
-  if (adminAccess) {
-    return <div className={styles.panel}>
-      <h3>支付宝权益记录</h3>
-      <VibeAudit />
-    </div>
-  }
-  if (closed) {
-    return <div className={styles.panel}>
-      <h3>支付宝付款</h3>
-      <p className={styles.subtle}>在线开通暂未开放。</p>
-      <VibeAudit />
-    </div>
-  }
-  const plus = result?.tiers.find(state => state.tier === 'plus'), pro = result?.tiers.find(state => state.tier === 'pro')
-  const anyActive = isActive(plus) || isActive(pro)
-  return <div className={styles.panel}><h3>开通会员</h3><p className={styles.subtle}>支付宝付款，到期不自动扣费。</p>
-    <div className={styles.tiers}><TierCard tier="plus" state={plus} other={pro} /><TierCard tier="pro" state={pro} other={plus} /></div>
-    {preview ? <p className={styles.notice}>本地预览不会发起真实支付。</p> : !user ? <div className={styles.actions} style={{ marginTop: 'var(--pay-gap)' }}><Link href="/settings/#account" className={styles.button}>登录后开通</Link></div> : <>
-      {busy && <p role="status" className={styles.subtle}>正在查询会员状态…</p>}
+  }, [user?.id, preview, visible, refresh])
+
+  return <div className={`${styles.panel} ${styles.planPanel}`}>
+    <p className={styles.subtle}>{t('支付宝付款，到期可手动续费。', 'Pay with Alipay and renew manually at expiry.')}</p>
+    {adminAccess && <p className={plans.notice}>{t('你的管理员账号已享有全部 Pro 权益。可在方案卡片上查看付款入口。', 'Your administrator account already includes all Pro benefits. The plan cards show the checkout links.')}</p>}
+    <div className={plans.plans}>{(['free', 'weekly', 'topic'] as const).map(value => {
+      const tier = value === 'free' ? null : planTiers[value]
+      const state = result?.tiers.find(row => row.tier === tier)
+      const other = result?.tiers.find(row => row.tier !== tier)
+      const monthly = state && 'decision' in state ? state.options?.find(option => option.durationPeriod === 'MONTH') : null
+      const name = value === 'free' ? 'Free' : TIER_NAME[value]
+      const included = adminAccess && tier !== null
+      return <article className={plans.plan} key={value} data-current={plan === value || undefined}>
+        <div className={plans.sectionHeading}><h3>{name}</h3>{(plan === value || included) && <span className={plans.badge}>{preview ? t('当前演示', 'Previewing') : included ? t('已享有', 'Included') : t('当前方案', 'Current')}</span>}</div>
+        <p className={plans.price}>{monthly ? `¥${monthly.price}` : formatCny(PLAN_CATALOG[value].monthlyPriceCents)}<span>{tier ? t(' / 月', ' / month') : t(' / 免费', ' / free')}</span></p>
+        <p>{value === 'free' ? t('文献浏览、基本筛选、个人收藏与公开全文入口。', 'Paper browsing, basic filters, favorites and public full-text links.') : value === 'weekly' ? t('完整阅读本期和历史周报。', 'Read full current and archived digests.') : t('包含周报权益，持续追踪 3 个自选主题与每周增量。', 'Weekly benefits plus three tracked topics and weekly updates.')}</p>
+        {preview ? <button type="button" className={plans.secondary} onClick={() => setPlan(value)} disabled={plan === value}>{plan === value ? t('正在体验', 'Previewing') : t('切换体验', 'Preview this plan')}</button> : tier && <div className={plans.purchaseAction}>
+          {isStaticSite ? <a className={styles.primary} href="https://ecepaper.siyan.me/account/#account-plans">{t(`到主站开通 ${name}`, `Open ${name} on the main site`)}</a> : !user
+            ? <Link className={styles.primary} href="/settings/?from=plans#account">{t(`登录后开通 ${name}`, `Sign in to get ${name}`)}</Link>
+            : !busy && state && <TierPayment tier={tier} state={state} other={other} />}
+        </div>}
+      </article>
+    })}</div>
+    {!preview && user && !isStaticSite && <>
+      {busy && <p role="status" className={styles.purchaseStatus}>{t('正在读取支付宝付款入口…', 'Checking Alipay checkout…')}</p>}
+      {closed && <p role="status" className={styles.notice}>{t('支付宝在线开通暂未开放。', 'Alipay checkout is currently unavailable.')}</p>}
       {error && <p role="alert" className={styles.notice}>{error}</p>}
-      {!busy && <div className={styles.actions} style={{ marginTop: 'var(--pay-gap)' }}><button className={styles.button} type="button" onClick={() => setRefresh(value => value + 1)}>{anyActive ? '刷新状态' : '我已付款，刷新'}</button></div>}
+      {!busy && !closed && (result || error) && <div className={plans.actions}><button className={styles.button} type="button" onClick={() => setRefresh(value => value + 1)}>{error || result?.tiers.some(isActive) ? '刷新权益状态' : '我已付款，刷新权益'}</button></div>}
       <VibeAudit />
     </>}
   </div>

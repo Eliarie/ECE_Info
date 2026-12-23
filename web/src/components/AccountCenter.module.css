@@ -76,6 +76,8 @@
 .price { font-size: 1.8rem; font-weight: 650; margin: .75rem 0; }
 .price span { font-size: .75rem; font-weight: 400; color: var(--site-muted); }
 .plan button { margin-top: 1.2rem; width: 100%; }
+.purchaseAction:not(:empty) { margin-top: 1.2rem; width: 100%; }
+.purchaseAction :is(a, button) { flex: 1 1 auto; }
 .payment { border-top: 1px solid var(--site-line); margin-top: 1.5rem; padding-top: 1rem; display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; }
 .payment p { color: var(--site-muted); font-size: .8rem; }
 .payment button { flex-shrink: 0; }

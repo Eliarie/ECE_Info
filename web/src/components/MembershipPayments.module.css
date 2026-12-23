@@ -1,4 +1,6 @@
 .panel { --pay-gap: var(--site-space); --pay-small: .8rem; --pay-control: 2.75rem; --pay-image: 20rem; --pay-padding: 1.1rem; margin-top: calc(var(--pay-gap) * 1.5); padding-top: var(--pay-gap); border-top: 1px solid var(--site-line); font-size: .875rem; }
+.planPanel { margin-top: 0; padding-top: 0; border-top: 0; }
+.purchaseStatus { margin-top: var(--pay-gap); color: var(--site-muted); }
 .panel h3, .panel h4 { font-weight: 650; }
 .subtle, .code, .contact, .pagination { color: var(--site-muted); font-size: var(--pay-small); }
 .subtle { display: block; margin-top: .3rem; }
@@ -16,6 +18,8 @@
 .actions { display: flex; gap: .6rem; flex-wrap: wrap; }
 .record { margin-top: var(--pay-gap); border: 1px solid var(--site-line); border-radius: var(--site-radius); overflow-wrap: anywhere; }
 .record summary { display: flex; justify-content: space-between; gap: var(--pay-gap); padding: var(--pay-padding); cursor: pointer; }
+.record summary::after { content: '+'; color: var(--site-muted); }
+.record[open] > summary::after { content: '−'; }
 .badge { white-space: nowrap; align-self: start; font-size: var(--pay-small); padding: .1rem .6rem; border: 1px solid var(--site-line); border-radius: var(--site-radius); }
 .recordBody { padding: var(--pay-padding); border-top: 1px solid var(--site-line); }
 .code { overflow-wrap: anywhere; }
@@ -33,10 +37,5 @@
 .contact { margin-top: calc(var(--pay-gap) * 1.5); padding-top: var(--pay-gap); border-top: 1px solid var(--site-line); overflow-wrap: anywhere; }
 .error { color: var(--site-highlight-hover); margin-top: var(--pay-gap); }
 .error button { margin-left: var(--pay-gap); }
-/* Plus and Pro sit side by side as two separate products. */
-.tiers { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--pay-gap); margin-top: var(--pay-gap); }
-.tier { display: flex; flex-direction: column; gap: .5rem; padding: var(--pay-padding); border: 1px solid var(--site-line); border-radius: var(--site-radius); }
-.tier[data-active] { border-color: var(--site-accent); }
-.tier .notice { margin-top: 0; }
-@media(max-width: 767px) { .tiers, .purchase, .search, .checkout, .formGrid, .facts { grid-template-columns: minmax(0,1fr); } .toolbar { align-items: start; } }
+@media(max-width: 767px) { .purchase, .search, .checkout, .formGrid, .facts { grid-template-columns: minmax(0,1fr); } .toolbar { align-items: start; } }
 @media(prefers-reduced-motion:reduce) { .panel button:active:enabled { transform: none; } }
