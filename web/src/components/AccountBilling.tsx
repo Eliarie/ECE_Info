@@ -18,9 +18,13 @@ export default function AccountBilling() {
     if (!user?.id || preview || !browserClient) return
     const id = user.id
     let cancelled = false
-    void browserClient.rpc('get_membership_payment_status').then(result => {
-      if (!cancelled && !result.error) setAdminUser(result.data?.admin === true ? id : null)
-    }).catch(() => { if (!cancelled) setAdminUser(null) })
+    const client = browserClient
+    void (async () => {
+      try {
+        const result = await client.rpc('get_membership_payment_status')
+        if (!cancelled && !result.error) setAdminUser(result.data?.admin === true ? id : null)
+      } catch { if (!cancelled) setAdminUser(null) }
+    })()
     return () => { cancelled = true }
   }, [user?.id, preview])
   return <div className={styles.page}>
