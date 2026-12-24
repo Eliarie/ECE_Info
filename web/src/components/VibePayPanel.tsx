@@ -26,7 +26,7 @@ export default function VibePayPanel({ plan, adminAccess }: { plan?: MembershipP
           <h3>{name}</h3>
           {plan === value && <span className={styles.badge}>{preview ? t('正在演示', 'Previewing') : t('当前可用', 'Current access')}</span>}
         </div>
-        <p className={styles.price}>{tier ? <>{formatCny(monthlyPriceCents)}<span>{t(' / 月起', ' / month')}</span></> : t('免费', 'Free')}</p>
+        <p className={styles.price}>{tier ? <>{formatCny(monthlyPriceCents)}<span>{t(' / 月', ' / month')}</span></> : t('免费', 'Free')}</p>
         <p>{value === 'free'
           ? t('浏览文献摘要、收藏和查阅公开全文。', 'Browse abstracts, save papers and open public full text.')
           : value === 'weekly'

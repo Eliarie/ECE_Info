@@ -9,7 +9,11 @@ import RenewalReminder from './RenewalReminder'
 import { START_PATHS, useSitePreferences } from './SitePreferences'
 
 type Section = 'weekly' | 'articles' | 'favorites' | 'research' | 'settings' | 'membership' | 'account'
-export default function SiteHeader({ active, bookmarkCount = 0 }: { active: Section; bookmarkCount?: number }) {
+export default function SiteHeader({ active, bookmarkCount = 0, hideRenewalReminder = false }: {
+  active: Section
+  bookmarkCount?: number
+  hideRenewalReminder?: boolean
+}) {
   const { language, startPage } = useSitePreferences()
   const { user } = useAccount()
   const text = UI_TEXT[language]
@@ -65,7 +69,7 @@ export default function SiteHeader({ active, bookmarkCount = 0 }: { active: Sect
         </div>}
       </div>
     </div>
-    {zh && <RenewalReminder />}
+    {zh && !hideRenewalReminder && <RenewalReminder />}
     <AccountButton language={language} recoveryOnly />
   </header>
 }

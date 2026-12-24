@@ -90,7 +90,7 @@ export default function VibeCheckout() {
   const mainCheckout = `https://ecepaper.siyan.me/membership/checkout/${returned ? `?returned=1${tier ? `&plan=${tier}` : ''}` : tier ? `?plan=${tier}` : ''}`
 
   return <div className={styles.page}>
-    <SiteHeader active="membership" />
+    <SiteHeader active="membership" hideRenewalReminder />
     <main id="main-content" tabIndex={-1} className={styles.main}>
       <Link href={plansUrl} className={styles.textLink}>{t('← 返回会员方案', '← Back to plans')}</Link>
       <header className={styles.heading}><h1>{heading}</h1></header>
