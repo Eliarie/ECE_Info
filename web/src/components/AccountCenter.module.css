@@ -55,6 +55,9 @@
 .progress li + li { margin-top: .35rem; }
 .actions { display: flex; flex-wrap: wrap; gap: .7rem; margin-top: 1rem; }
 .plans { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 1rem; margin-top: 1.25rem; }
+.planIntro { margin-top: .45rem; color: var(--site-muted); }
+.planMember { margin-top: .8rem; }
+.plan > a { margin-top: 1.25rem; }
 .plan { min-width: 0; padding: 1.25rem; border: 1px solid var(--site-line); border-radius: var(--site-radius); display: flex; flex-direction: column; align-items: flex-start; }
 .plan[data-current] { border-color: var(--site-muted); }
 .plan > p:not(.price) { color: var(--site-muted); font-size: .8rem; flex: 1; }

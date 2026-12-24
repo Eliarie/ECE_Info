@@ -90,8 +90,16 @@ export default function AccountButton({ language, embedded = false, recoveryOnly
         if (issue) report(issue)
         else {
           const from = embedded ? new URLSearchParams(window.location.search).get('from') : null
-          const destination = from === 'plans' ? 'account-plans' : from === 'papers' ? 'account-deliveries' : null
-          if (destination) window.location.assign(`${process.env.NEXT_PUBLIC_BASE_PATH || ''}/account/#${destination}`)
+          const destinations: Record<string, string> = {
+            plans: '/account/#account-plans', papers: '/account/#account-deliveries', billing: '/account/billing/',
+            'paper-history': '/account/?papers=history#account-deliveries',
+            'checkout-plus': '/membership/checkout/?plan=plus', 'checkout-pro': '/membership/checkout/?plan=pro',
+            'checkout-return-plus': '/membership/checkout/?returned=1&plan=plus',
+            'checkout-return-pro': '/membership/checkout/?returned=1&plan=pro',
+            'checkout-return': '/membership/checkout/?returned=1',
+          }
+          const destination = from && Object.hasOwn(destinations, from) ? destinations[from] : null
+          if (destination) window.location.assign(`${process.env.NEXT_PUBLIC_BASE_PATH || ''}${destination}`)
           else if (syncError) window.location.reload()
         }
       } else if (mode === 'signup') {

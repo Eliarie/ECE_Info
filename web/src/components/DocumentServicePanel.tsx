@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { createClient } from '@supabase/supabase-js'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { browserClient } from '@/lib/browserClient'
 import { DOCUMENT_BUCKET, DOCUMENT_MAX_BYTES, canDownloadDocument, documentPath, documentServiceError, signedDocumentDownload, type DocumentKind, type DocumentRequest } from '@/lib/documentDelivery'
 import { useAccount } from './AccountProvider'
@@ -103,14 +103,18 @@ function RequestItem({ request, admin, enabled, refresh }: { request: DocumentRe
   </article>
 }
 
-export default function DocumentServicePanel({ visible, credits, onPreviewSubmit }: { visible: boolean; credits?: { domestic: number; international: number }; onPreviewSubmit: (drafts: PaperDraft[]) => void }) {
+export default function DocumentServicePanel({ visible, credits, onPreviewSubmit, previewHistory }: { visible: boolean; credits?: { domestic: number; international: number }; onPreviewSubmit: (drafts: PaperDraft[]) => void; previewHistory: ReactNode }) {
   const { user } = useAccount()
   const preview = usePlanPreview()
   const drafts = usePaperDrafts()
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [enabled, setEnabled] = useState(false)
   const [isAdmin, setIsAdmin] = useState(false)
-  const [adminView, setAdminView] = useState(false)
+  const [view, setView] = useState<'select' | 'history' | 'admin'>('select')
+  const adminView = view === 'admin'
+  useEffect(() => {
+    if (visible && new URLSearchParams(window.location.search).get('papers') === 'history') setView('history')
+  }, [visible])
   const [requests, setRequests] = useState<DocumentRequest[]>([])
   const [submitting, setSubmitting] = useState(false)
   const [errors, setErrors] = useState<{ title: string; reason: string }[]>([])
@@ -145,6 +149,7 @@ export default function DocumentServicePanel({ visible, credits, onPreviewSubmit
     if (preview.enabled) {
       onPreviewSubmit(drafts)
       setSubmitted(drafts.length)
+      setView('history')
       drafts.forEach(draft => removePaperDraft(draft.key))
       return
     }
@@ -180,38 +185,50 @@ export default function DocumentServicePanel({ visible, credits, onPreviewSubmit
       }
       setErrors(failed)
       setSubmitted(complete)
+      if (complete > 0 && !failed.length && complete === drafts.length) setView('history')
       await refresh()
     } finally {
       sending.current = false
       setSubmitting(false)
     }
   }
+  const changeView = (next: typeof view) => {
+    if (next === view) return
+    if ((next === 'admin') !== adminView) { setState('loading'); setRequests([]) }
+    setView(next)
+  }
   return <div className={styles.panel}>
-    {!preview.enabled && user && state === 'ready' && !enabled && <div className={styles.paused} role="status">
-      <strong>论文服务暂停</strong><p>现在可以选论文、估算费用和查看历史申请。开放后可提交清单。</p>
-    </div>}
+    <div className={styles.paperViews} role="group" aria-label="论文服务任务">
+      <button type="button" aria-pressed={view === 'select'} disabled={submitting} onClick={() => changeView('select')}>选论文{drafts.length > 0 && `（${drafts.length}）`}</button>
+      <button type="button" aria-pressed={view === 'history'} disabled={submitting} onClick={() => changeView('history')}>我的申请</button>
+      {isAdmin && <button type="button" aria-pressed={adminView} disabled={submitting} onClick={() => changeView('admin')}>处理申请</button>}
+    </div>
     {!preview.enabled && user && state === 'error' && <div role="alert" className={styles.paused}>
-      <strong>暂时无法读取申请</strong><button type="button" className={styles.textAction} onClick={() => void refresh()}>重试</button>
+      <strong>暂时无法读取服务状态</strong><button type="button" className={styles.textAction} onClick={() => void refresh()}>重试</button>
     </div>}
-    {preview.enabled && <p role="status" className={styles.note}>本地演示 · 可试填申请和下载格式样例。</p>}
-    <section className={styles.history} aria-labelledby="paper-history-title">
+    {view === 'select' ? <>
+      {!preview.enabled && user && state === 'ready' && !enabled && <div className={styles.availability} role="status">
+        <strong>按篇服务尚未开放</strong><p>人工获取原文和全文翻译目前可选篇、估价。公开全文可从文章来源直接阅读。</p>
+      </div>}
+      {!preview.enabled && user && state === 'ready' && enabled && !user.email_confirmed_at && <p className={styles.availability} role="status">验证注册邮箱后可提交申请。</p>}
+      {!preview.enabled && user && state === 'loading' && <p className={styles.note} role="status">正在核对提交状态…</p>}
+      <PaperApplicationList drafts={drafts} credits={credits} canSubmit={canSubmit} signIn={!preview.enabled && !user} submitting={submitting} onSubmit={() => void submit()} />
+      {errors.length > 0 && <div role="alert" className={styles.error}>
+        <p>未提交的论文仍在清单中。</p>
+        <ul>{errors.map(item => <li key={item.title}>{item.title} · {item.reason}</li>)}</ul>
+      </div>}
+    </> : <section className={styles.history} aria-labelledby="paper-history-title">
       <div className={styles.heading}>
-        <h3 id="paper-history-title">{adminView ? '全部论文申请' : '申请进度'}</h3>
-        {user && !preview.enabled && <div className={styles.actions}>
-          {isAdmin && <button type="button" className={styles.button} aria-pressed={adminView} disabled={submitting} onClick={() => { setState('loading'); setRequests([]); setAdminView(!adminView) }}>{adminView ? '返回我的申请' : '管理全部申请'}</button>}
-          <button type="button" className={styles.textAction} disabled={state === 'loading' || submitting} onClick={() => void refresh()}>刷新进度</button>
-        </div>}
+        <h3 id="paper-history-title">{adminView ? '处理论文申请' : '申请进度与文件'}</h3>
+        {user && state === 'ready' && requests.length > 0 && <button type="button" className={styles.textAction} onClick={() => void refresh()}>刷新进度</button>}
       </div>
-      {preview.enabled ? null : !user ? <p className={styles.note}><Link href="/settings/?from=papers#account" className={styles.link}>登录查看历史申请</Link></p>
-        : state === 'loading' ? <p role="status" className={styles.note}>正在读取申请与服务状态…</p>
-        : state === 'ready' && (requests.length === 0 ? <p className={styles.note}>{adminView ? '暂无申请记录。' : enabled ? '暂无申请。可以从下方选择论文。' : '暂无申请记录。'}</p>
+      {submitted > 0 && <p role="status" className={styles.note}>{preview.enabled ? `已加入 ${submitted} 篇演示申请。` : `已提交 ${submitted} 篇。`}</p>}
+      {preview.enabled ? previewHistory
+        : !user ? <Link href="/settings/?from=paper-history#account" className={styles.button}>登录查看申请</Link>
+        : state === 'loading' ? <p role="status" className={styles.note}>正在读取申请…</p>
+        : state === 'ready' && (requests.length === 0
+          ? <div className={styles.historyEmpty}><p>{adminView ? '暂无待处理申请。' : '你还没有论文申请。'}</p>{!adminView && <button type="button" className={styles.textAction} onClick={() => changeView('select')}>去选论文</button>}</div>
           : requests.map(request => <RequestItem key={request.id} request={request} admin={adminView && isAdmin} enabled={enabled} refresh={refresh} />))}
-    </section>
-    {!adminView && <PaperApplicationList drafts={drafts} credits={credits} canSubmit={canSubmit} signIn={!preview.enabled && !user} submitting={submitting} onSubmit={() => void submit()} />}
-    {submitted > 0 && <p role="status" className={styles.note}>{preview.enabled ? `已加入 ${submitted} 篇演示申请。` : `已提交 ${submitted} 篇。可在「申请进度」查看。`}</p>}
-    {errors.length > 0 && <div role="alert" className={styles.error}>
-      <p>未提交的论文仍在清单中。</p>
-      <ul>{errors.map(item => <li key={item.title}>{item.title} · {item.reason}</li>)}</ul>
-    </div>}
+    </section>}
   </div>
 }

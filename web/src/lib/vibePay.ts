@@ -10,7 +10,7 @@ export const VIBE_PRODUCTS = {
 } as const
 export type VibeTier = keyof typeof VIBE_PRODUCTS
 export const VIBE_TIERS: readonly VibeTier[] = ['plus', 'pro']
-export const VIBE_CALLBACK_URL = 'https://ecepaper.siyan.me/account/?vibe_return=1#account-plans'
+export const VIBE_CALLBACK_URL = 'https://ecepaper.siyan.me/membership/checkout/?returned=1'
 const PREFIX = 'alipay.aipay.nowpaydirect.'
 export const CLOCK_SKEW_MS = 30_000
 export class VibePayError extends Error {
@@ -104,7 +104,7 @@ export async function queryVibeEntitlement(client: VibeClient, tier: VibeTier, a
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(accountId)) throw new VibePayError('invalid_provider_result')
   const [charge, consult] = await Promise.all([
     call(client, 'charge.query', { outProductId: product.productId }),
-    call(client, 'purchase.consult', { outProductId: product.productId, externalBuyerId: accountId, callbackUrl: VIBE_CALLBACK_URL }),
+    call(client, 'purchase.consult', { outProductId: product.productId, externalBuyerId: accountId, callbackUrl: `${VIBE_CALLBACK_URL}&plan=${tier}` }),
   ])
   const statuses = ['NOT_CONFIGURED','CONFIGURING','PENDING','ACTION_REQUIRED','ENABLED','DISABLED','TERMINATED']
   if (typeof charge.capabilityStatus !== 'string' || !statuses.includes(charge.capabilityStatus)

@@ -78,7 +78,7 @@ test('Plus and Pro query their own products with the signed-in account as buyer'
     const productId = vibe.VIBE_PRODUCTS[tier].productId
     const consult = client.calls.find(call => call.method === 'alipay.aipay.nowpaydirect.purchase.consult')
     const charge = client.calls.find(call => call.method === 'alipay.aipay.nowpaydirect.charge.query')
-    assert.equal(JSON.stringify(consult.params.bizContent), JSON.stringify({ outProductId: productId, externalBuyerId: ACCOUNT, callbackUrl: vibe.VIBE_CALLBACK_URL }))
+    assert.equal(JSON.stringify(consult.params.bizContent), JSON.stringify({ outProductId: productId, externalBuyerId: ACCOUNT, callbackUrl: `${vibe.VIBE_CALLBACK_URL}&plan=${tier}` }))
     assert.equal(charge.params.bizContent.outProductId, productId)
     assert.equal(`${result.tier}:${result.plan}:${result.productId}`, `${tier}:${vibe.VIBE_PRODUCTS[tier].plan}:${productId}`)
     assert.equal(result.decision, 'PURCHASE_REQUIRED')

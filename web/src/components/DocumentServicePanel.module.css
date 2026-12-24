@@ -1,6 +1,11 @@
 .panel { color: var(--site-ink, #262626); margin-top: 1.25rem; }
 .history, .application { padding-block: 1rem; }
-.application { border-top: 1px solid var(--site-line); margin-top: .5rem; }
+.paperViews { display: flex; flex-wrap: wrap; gap: .4rem 1rem; border-bottom: 1px solid var(--site-line); margin-bottom: 1rem; }
+.paperViews button { min-height: var(--control-height); padding-inline: .3rem; color: var(--site-muted); font-size: .9375rem; }
+.paperViews button[aria-pressed='true'] { color: var(--site-highlight-hover); box-shadow: inset 0 -2px var(--site-highlight); font-weight: 650; }
+.availability, .historyEmpty { padding: .85rem 1rem; border-radius: var(--site-radius); background: var(--site-tint); }
+.availability p, .historyEmpty p { color: var(--site-muted); margin-top: .2rem; }
+.historyEmpty { margin-top: .85rem; }
 .paused { border-left: 3px solid var(--site-highlight); border-radius: var(--site-radius); background: var(--site-highlight-tint); padding: .8rem 1rem; }
 .paused strong { color: var(--site-highlight-hover); }
 .paused p { margin-top: .2rem; color: var(--site-muted); font-size: .8rem; }
