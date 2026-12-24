@@ -15,7 +15,7 @@ export default function VibePayPanel({ plan, adminAccess }: { plan?: MembershipP
   const t = (cn: string, en: string) => language === 'zh' ? cn : en
 
   return <>
-    <p className={styles.planIntro}>{t('选择阅读权益。付费会员到期可手动续费。', 'Choose access for your reading. Paid plans can be renewed manually when they expire.')}</p>
+    <p className={styles.planIntro}>{t('一杯奶茶', 'A cup of milk tea')}</p>
     {adminAccess && <p className={styles.planMember}>{t('你的管理员账号已包含全部 Pro 权益。', 'Your administrator account includes all Pro benefits.')}</p>}
     <div className={styles.plans}>{(['free', 'weekly', 'topic'] as const).map(value => {
       const tier = value === 'free' ? null : paidTiers[value]

@@ -34,16 +34,25 @@
 .benefitOverview { display: flex; justify-content: space-between; gap: 1rem; align-items: center; padding: 1.3rem 0; border-bottom: 1px solid var(--site-line); }
 .benefitOverview h3 { font-size: 1.7rem; font-weight: 700; letter-spacing: -.025em; }
 .expiry { font-size: .75rem; color: var(--site-muted); }
-.planPrice { font-size: 1.6rem; font-weight: 650; text-align: right; white-space: nowrap; }
-.planPrice span { display: block; font-weight: 400; font-size: .7rem; color: var(--site-muted); }
 .benefitGrid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 1.4rem; margin-top: 1.5rem; }
 .benefit { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
 .benefit h3 { font-size: .95rem; font-weight: 650; margin: .25rem 0 .5rem; }
 .benefit p { font-size: .8125rem; color: var(--site-muted); flex: 1; }
 .textLink { display: inline-block; margin-top: .85rem; font-size: .8125rem; text-decoration: underline; text-underline-offset: .25rem; }
 .benefit button { margin-top: .9rem; }
-.creditLine { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; padding-top: 1rem; margin-top: 1.3rem; border-top: 1px solid var(--site-line); font-size: .8rem; }
-.creditLine strong { font-weight: 550; }
+.creditPanel { margin-top: 1.25rem; padding: clamp(1rem, 3vw, 1.4rem); border: 1px solid var(--site-highlight-line); border-radius: var(--site-radius); background: var(--site-highlight-tint); }
+.creditHeader { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .65rem; }
+.creditHeader h3 { font-size: var(--section-title); font-weight: 700; }
+.creditBalances { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; margin-top: .75rem; }
+.creditBalances > div { min-width: 0; padding: .75rem; border: 1px solid var(--site-highlight-line); border-radius: var(--control-radius); background: var(--site-surface); }
+.creditBalances dt { font-size: .875rem; color: var(--site-muted); overflow-wrap: anywhere; }
+.creditBalances dd { margin-top: .2rem; font-size: clamp(1.25rem, 3vw, 1.8rem); line-height: 1.25; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.creditBalances dd span { margin-left: .25rem; font-size: .78rem; color: var(--site-muted); font-weight: 500; }
+@media (max-width: 420px) {
+  .creditBalances { gap: .4rem; }
+  .creditBalances > div { padding: .55rem; }
+  .creditBalances dd span { display: block; margin: .15rem 0 0; }
+}
 .deliveries { margin-top: 1.2rem; }
 .delivery { border: 1px solid var(--site-line); border-radius: var(--site-radius); margin-top: .7rem; overflow-wrap: anywhere; }
 .delivery summary { display: flex; align-items: center; justify-content: space-between; padding: 1rem 1.15rem; gap: 1rem; cursor: pointer; list-style: none; }
@@ -58,7 +67,7 @@
 .progress li + li { margin-top: .35rem; }
 .actions { display: flex; flex-wrap: wrap; gap: .7rem; margin-top: 1rem; }
 .plans { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 1rem; margin-top: 1.25rem; }
-.planIntro { margin-top: .45rem; color: var(--site-muted); }
+.planIntro { margin-top: .35rem; color: var(--site-highlight-hover); }
 .planMember { margin-top: .8rem; }
 .plan > a { margin-top: 1rem; width: 100%; }
 .plan { min-width: 0; padding: 1.25rem; border: 1px solid var(--site-line); border-radius: var(--site-radius); display: flex; flex-direction: column; align-items: flex-start; }
@@ -76,7 +85,7 @@
 .referral { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin-top: 1rem; }
 .referral code { overflow-wrap: anywhere; }
 @media (max-width: 800px) { .main { padding: 1.75rem 1.25rem 3rem; } .section { padding: 1.3rem; } .benefitGrid { gap: 1rem; } .plans { gap: .65rem; } .plan { padding: 1rem; } .plan .sectionHeading { gap: .35rem; } }
-@media (max-width: 600px) { .main { padding: 1.4rem 1rem 2.5rem; } .section { padding: 1.15rem; scroll-margin-top: 10rem; } .benefitOverview { align-items: flex-start; } .benefitOverview h3 { font-size: 1.5rem; } .planPrice { font-size: 1.35rem; } .benefitGrid, .plans { grid-template-columns: 1fr; gap: 0; } .benefit + .benefit { border-top: 1px solid var(--site-line); padding-top: 1.1rem; margin-top: 1.1rem; } .benefit p { max-width: 34rem; } .plan + .plan { margin-top: .8rem; } .delivery summary { flex-direction: column; align-items: flex-start; gap: .65rem; padding: 1rem; } .deliveryState { text-align: left; display: flex; width: 100%; justify-content: space-between; gap: .75rem; } .detailHint { margin: 0; } .payment { flex-direction: column; align-items: flex-start; gap: .8rem; } }
+@media (max-width: 600px) { .main { padding: 1.4rem 1rem 2.5rem; } .section { padding: 1.15rem; scroll-margin-top: 10rem; } .benefitOverview { align-items: flex-start; } .benefitOverview h3 { font-size: 1.5rem; } .benefitGrid, .plans { grid-template-columns: 1fr; gap: 0; } .benefit + .benefit { border-top: 1px solid var(--site-line); padding-top: 1.1rem; margin-top: 1.1rem; } .benefit p { max-width: 34rem; } .plan + .plan { margin-top: .8rem; } .delivery summary { flex-direction: column; align-items: flex-start; gap: .65rem; padding: 1rem; } .deliveryState { text-align: left; display: flex; width: 100%; justify-content: space-between; gap: .75rem; } .detailHint { margin: 0; } .payment { flex-direction: column; align-items: flex-start; gap: .8rem; } }
 
 /* One task at a time; the active membership card floats above the quiet canvas. */
 .page { background: var(--depth-canvas); }

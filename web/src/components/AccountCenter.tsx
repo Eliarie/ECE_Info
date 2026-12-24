@@ -2,7 +2,7 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { browserClient } from '@/lib/browserClient'
-import { PLAN_CATALOG, quotePaperService, formatCny, type MembershipPlan } from '@/lib/commerce'
+import { quotePaperService, formatCny, type MembershipPlan } from '@/lib/commerce'
 import type { PaperDraft } from '@/lib/paperDrafts'
 import { requestMembership, type MembershipSummary } from '@/lib/membershipClient'
 import { useAccount } from './AccountProvider'
@@ -123,14 +123,23 @@ export default function AccountCenter() {
                       {!preview && summary?.trial_expires_at && <p className={styles.muted}>{t('试用截止', 'Trial ends')} {date(summary.trial_expires_at)}</p>}
                     </>}
                   </div>
-                  {!adminAccess && <div className={styles.planPrice}>{formatCny(PLAN_CATALOG[plan].monthlyPriceCents)}<span>{plan === 'free' ? t('永久免费', 'Free access') : t('每月 · 首批试行价', 'per month · introductory')}</span></div>}
                 </div>
+                {(summary || preview) && <section className={styles.creditPanel} aria-labelledby="paper-credits-title">
+                  <div className={styles.creditHeader}>
+                    <h3 id="paper-credits-title">{t('论文额度', 'Paper credits')}</h3>
+                    <a className={styles.secondary} href="#account-deliveries">{t('去选论文', 'Choose papers')}</a>
+                  </div>
+                  <dl className={styles.creditBalances}>
+                    <div><dt>{t('国内', 'Domestic')}</dt><dd>{summary?.domestic_credits ?? 0}<span>{t('篇', 'papers')}</span></dd></div>
+                    <div><dt>{t('国外', 'International')}</dt><dd>{summary?.international_credits ?? 0}<span>{t('篇', 'papers')}</span></dd></div>
+                    <div><dt>{t('自选', 'Choice')}</dt><dd>{summary?.choice_credits ?? 0}<span>{t('篇', 'papers')}</span></dd></div>
+                  </dl>
+                </section>}
                 <div className={styles.benefitGrid}>
                   <article className={styles.benefit}><h3>{t('文献与个人收藏', 'Papers & favorites')}</h3><p>{t('浏览文献摘要、筛选资料，保存值得继续读的研究。', 'Browse abstracts, filter papers and save research to read later.')}</p><Link href="/browse/" className={styles.textLink}>{t('去浏览文献', 'Browse papers')} →</Link></article>
                   <article className={styles.benefit}><h3>{t('完整与历史周报', 'Full digests & archive')}</h3><p>{plan === 'free' ? t('免费身份可读本期导读；完整内容与历史周报属于 Plus 权益。', 'Read this week’s introduction; full digests and the archive are Plus benefits.') : t('完整阅读每期研究速览，回看历史周报。', 'Read each full digest and explore past editions.')}</p><Link href="/?view=weekly" className={styles.textLink}>{plan === 'free' ? t('查看周报导读', 'See digest introduction') : t('阅读完整周报', 'Read the full digest')} →</Link>{preview && plan === 'free' && previewPlanButton('weekly', t('预览 Plus', 'Preview Plus'))}</article>
                   <article className={styles.benefit}><h3>{t('我的追踪主题', 'My tracked topics')}</h3><p>{plan === 'topic' ? (preview ? t('可持续追踪 3 个主题，按周查看新增资料。', 'Continuously follow 3 topics and see new sources each week.') : `${t('已使用', 'Used')} ${summary?.tracking_count ?? '—'} / ${summary?.tracking_limit ?? '—'} ${t('个主题', 'topics')}`) : t('Pro 可持续追踪 3 个问题；当前身份尚未包含此权益。', 'Pro members can follow 3 questions continuously. This benefit is locked for this identity.')}</p><Link href="/research/" className={styles.textLink}>{plan === 'topic' ? t('选择追踪主题', 'Choose topics') : t('了解主题追踪', 'Explore topic tracking')} →</Link>{preview && plan !== 'topic' && previewPlanButton('topic', t('预览 Pro', 'Preview Pro'))}</article>
                 </div>
-                {!preview && summary && <div className={styles.creditLine}><span>{t('已确认论文额度', 'Confirmed paper credits')}</span><strong>{t('国内', 'Domestic')} {summary.domestic_credits} · {t('国外', 'International')} {summary.international_credits} · {t('自选', 'Choice')} {summary.choice_credits}</strong></div>}
                 <p className={styles.note}>{t('3 天最高档试用不包含论文下载。会员到期后，个人收藏与保存记录仍保留。按篇论文服务不区分会员身份，费用另计。', 'The 3-day Pro trial excludes paper downloads. Favorites and saved records remain after expiry. Per-paper services have the same eligibility for every identity and are billed separately.')}</p>
               </>}
             <TopicTrackingControls />
