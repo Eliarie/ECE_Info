@@ -79,7 +79,7 @@ export default function AccountCenter() {
     const entries: Delivery[] = papers.map((paper, index) => ({
       id: `local-${Date.now()}-${index}`, title: paper.title, doi: paper.doi ?? undefined,
       region: paper.region, translation: paper.translate, state: 'checking', submitted: true,
-      cents: quotePaperService({ domestic: Number(paper.region === 'domestic'), international: Number(paper.region === 'international'), translations: Number(paper.translate) }).totalCents,
+      cents: quotePaperService({ domestic: Number(paper.retrieveOriginal && paper.region === 'domestic'), international: Number(paper.retrieveOriginal && paper.region === 'international'), translations: Number(paper.translate) }).totalCents,
     }))
     setDeliveries(items => [...entries, ...items])
   }

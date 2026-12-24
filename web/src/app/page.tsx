@@ -539,31 +539,30 @@ function WeeklyPage() {
                                 ) : (
                                   <span className="text-[15px] font-semibold leading-snug text-gray-900">{title}</span>
                                 )}
-                                <button
-                                  type="button"
-                                  disabled={!syncReady}
-                                  onClick={() => toggleBookmark(h.article_id)}
-                                  aria-pressed={saved}
-                                  aria-label={saved ? text.removeBookmark : text.addBookmark}
-                                  title={saved ? text.removeBookmark : text.addBookmark}
-                                  className={`-mr-1 -mt-1 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 ${
-                                    saved
-                                      ? 'text-gray-700 hover:bg-gray-100 hover:text-gray-900'
-                                      : 'text-gray-300 hover:bg-gray-50 hover:text-gray-500'
-                                  }`}
-                                >
-                                  <svg
-                                    aria-hidden="true"
-                                    width="16"
-                                    height="16"
-                                    viewBox="0 0 24 24"
-                                    fill={saved ? 'currentColor' : 'none'}
-                                    stroke="currentColor"
-                                    strokeWidth="2"
+                                <div className="article-actions">
+                                  <button
+                                    type="button"
+                                    disabled={!syncReady}
+                                    onClick={() => toggleBookmark(h.article_id)}
+                                    aria-pressed={saved}
+                                    aria-label={saved ? text.removeBookmark : text.addBookmark}
+                                    title={saved ? text.removeBookmark : text.addBookmark}
+                                    className="article-entry-bookmark"
                                   >
-                                    <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
-                                  </svg>
-                                </button>
+                                    <svg
+                                      aria-hidden="true"
+                                      width="16"
+                                      height="16"
+                                      viewBox="0 0 24 24"
+                                      fill={saved ? 'currentColor' : 'none'}
+                                      stroke="currentColor"
+                                      strokeWidth="2"
+                                    >
+                                      <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+                                    </svg>
+                                  </button>
+                                  {h.article?.module === 'research_frontier' && <PaperRequestAction paper={{ title: title, doi: h.article.doi, source: h.article.source_url, region: h.article.region }} language={displayLanguage} />}
+                                </div>
                               </div>
                               <p className="mt-1 text-xs text-gray-400">
                                 {h.article?.source_name}
@@ -573,7 +572,6 @@ function WeeklyPage() {
                                 {core && <p><span className="digest-point-label">{text.digestCore}</span>{core}</p>}
                                 {result && <p><span className="digest-point-label digest-result-label">{text.digestResult}</span>{result}</p>}
                               </div> : <p className="digest-paper-empty">{displayLanguage === 'zh' ? '暂无摘要 · 点标题看原文' : 'No abstract · open the title for the source'}</p>}
-                              {h.article?.module === 'research_frontier' && <PaperRequestAction paper={{ title: title, doi: h.article.doi, source: h.article.source_url, region: h.article.region }} language={displayLanguage} />}
                             </article>
                           )
                         })}

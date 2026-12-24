@@ -7,6 +7,7 @@ const KEYS = [
   'bookmark_device_id', 'bookmarks', 'bookmarks_pending', 'bookmarks_saved_at', 'bookmarks_synced_device',
   'digest_interests', 'digest_interest', 'digest_interest_cache', 'digest_interests_synced_device',
   'research_topics', 'research_topics_synced_device',
+  'ece_pending_papers',
 ] as const
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const cacheKey = (owner: string) => `ece_account_cache:${owner}`
@@ -49,6 +50,17 @@ export async function prepareAccountStorage(client: SupabaseClient, user: User |
     }
     if (importGuest) {
       const parse = <T,>(value: string | null | undefined, fallback: T): T => value ? JSON.parse(value) : fallback
+      if (snapshot.ece_pending_papers) {
+        try {
+          const accountPapers = parse<{ key: string }[]>(saved.ece_pending_papers, [])
+          const guestPapers = parse<{ key: string }[]>(snapshot.ece_pending_papers, [])
+          const pendingPapers = new Map<string, { key: string }>()
+          for (const paper of [...accountPapers, ...guestPapers]) {
+            if (typeof paper?.key === 'string' && !pendingPapers.has(paper.key)) pendingPapers.set(paper.key, paper)
+          }
+          localStorage.setItem('ece_pending_papers', JSON.stringify([...pendingPapers.values()].slice(0, 100)))
+        } catch { /* Ignore inaccessible or malformed pending-paper data. */ }
+      }
       const pending = parse<Record<string, boolean>>(saved.bookmarks_pending, {})
       const guestAlreadySynced = legacyCloudChecked && snapshot.bookmark_device_id && snapshot.bookmarks_synced_device === snapshot.bookmark_device_id
       if (!guestAlreadySynced) for (const id of parse<string[]>(snapshot.bookmarks, [])) pending[id] = true

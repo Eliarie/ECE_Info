@@ -10,9 +10,9 @@ const source = ts.transpileModule(fs.readFileSync(`${__dirname}/../src/lib/paper
 
 function load(storage) {
   const exports = {}
-  vm.runInNewContext(source, { exports, window: {}, URL, sessionStorage: {
+  vm.runInNewContext(source, { exports, window: {}, URL, localStorage: {
     getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value),
-  }, require: () => ({ useSyncExternalStore: (_, getSnapshot) => getSnapshot() }) })
+  }, sessionStorage: { getItem: () => null, removeItem: () => {} }, require: () => ({ useSyncExternalStore: (_, getSnapshot) => getSnapshot() }) })
   return exports
 }
 
@@ -31,6 +31,13 @@ test('deduplicates the same DOI, persists per-paper choices, and removes only th
   assert.equal(a.translate, false)
   assert.equal(b.translate, true)
   assert.equal(b.region, 'domestic')
+  assert.equal(a.selected, false)
+  draft.setPaperSelection(b.key, true)
+  draft.setPaperRetrieval(b.key, false)
+  const picked = load(storage).usePaperDrafts().find(paper => paper.selected)
+  assert.equal(picked.title, second.title)
+  assert.equal(picked.retrieveOriginal, false)
+  assert.equal(picked.translate, true)
   reloaded.removePaperDraft(a.key)
   assert.equal(reloaded.usePaperDrafts().length, 1)
   assert.equal(reloaded.usePaperDrafts()[0].title, second.title)

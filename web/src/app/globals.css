@@ -79,10 +79,14 @@ body { background: var(--site-background); color: var(--site-ink); }
 .page-empty { padding: 1.05rem 0; color: var(--site-muted); font-size: .875rem; }
 .page-empty a { display: inline-block; margin-left: .65rem; }
 .page-empty a { color: var(--site-highlight-hover); text-decoration: underline; text-underline-offset: .22em; }
-.paper-request-action { display: inline-flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin-top: .45rem; color: var(--site-muted); font-size: .8rem; }
-.paper-request-action :is(a,button) { min-height: var(--control-height); display: inline-flex; align-items: center; padding: .4rem .75rem; color: var(--site-highlight-hover); border: 1px solid var(--site-highlight-line); border-radius: var(--control-radius); }
-.paper-request-action a, .paper-request-action button:hover { background: var(--site-highlight-tint); }
-.paper-request-action :is(a,button):focus-visible { outline: 2px solid var(--site-highlight); outline-offset: 3px; }
+.article-actions { display: flex; align-items: flex-start; flex-shrink: 0; gap: .1rem; }
+.paper-request-action { position: relative; display: inline-flex; flex-shrink: 0; }
+.paper-request-action :is(a,button) { display: grid; place-items: center; min-width: var(--control-height); min-height: var(--control-height); border-radius: var(--control-radius); color: var(--site-muted); font-size: 1.3rem; line-height: 1; }
+.paper-request-action a { color: var(--site-highlight-hover); font-size: 1rem; }
+.paper-request-action :is(a,button):hover:not(:disabled) { background: var(--site-tint); color: var(--site-highlight-hover); }
+.paper-request-action button:disabled { opacity: .5; }
+.paper-request-action :is(a,button):focus-visible { outline: 2px solid var(--site-highlight); outline-offset: 2px; }
+.paper-request-feedback { position: absolute; inset-inline-end: 0; top: calc(100% + .25rem); z-index: 2; border: 1px solid var(--site-line); border-radius: var(--control-radius); padding: .35rem .6rem; background: var(--site-surface); color: var(--site-ink); font-size: .8rem; white-space: nowrap; pointer-events: none; }
 .renewal-reminder { display: flex; align-items: center; justify-content: center; gap: 0.75rem; padding: 0.4rem 1rem; border-top: 1px solid var(--site-highlight-line); background: var(--site-highlight-tint); color: var(--site-ink); font-size: 0.8rem; }
 .renewal-reminder a { font-weight: 650; color: var(--site-highlight); text-decoration: underline; text-underline-offset: 0.2em; }
 .renewal-reminder a:hover { color: var(--site-highlight-hover); }

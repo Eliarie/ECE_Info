@@ -166,7 +166,10 @@ function PaperCard({
           )}
         </div>
       )}
-      <h3 className="text-[15px] font-semibold leading-snug text-gray-900">{paper.title_zh || paper.title}</h3>
+      <div className="flex items-start justify-between gap-2">
+        <h3 className="text-[15px] font-semibold leading-snug text-gray-900">{paper.title_zh || paper.title}</h3>
+        <PaperRequestAction paper={{ title: paper.title_zh || paper.title, doi: paper.doi, source: paper.url, region: /[\u3400-\u9fff]/.test(paper.venue) ? 'domestic' : 'international' }} />
+      </div>
       {paper.title_zh && <p className="mt-1 text-xs leading-snug text-gray-500">{paper.title}</p>}
       <p className="mt-2 text-xs text-gray-500">
         {meta}
@@ -191,7 +194,6 @@ function PaperCard({
           原文 ↗
         </a>
       </div>
-      <PaperRequestAction paper={{ title: paper.title_zh || paper.title, doi: paper.doi, source: paper.url, region: /[\u3400-\u9fff]/.test(paper.venue) ? 'domestic' : 'international' }} />
     </article>
   )
 }

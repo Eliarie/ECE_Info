@@ -38,6 +38,8 @@ test('isolated PostgreSQL validates authenticated requests, limits, RLS, admin a
       create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
       create table auth.users(id uuid primary key,email_confirmed_at timestamptz);
       create table public.commerce_settings(singleton boolean primary key,paper_service_enabled boolean not null);
+      create table public.account_memberships(user_id uuid primary key, domestic_credits integer not null, international_credits integer not null);
+      create table public.membership_events(event_key text primary key, user_id uuid, kind text, details jsonb);
       insert into public.commerce_settings values(true,false);
       create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
       create table storage.objects(id uuid default gen_random_uuid(),bucket_id text,name text,metadata jsonb,unique(bucket_id,name));
@@ -51,6 +53,7 @@ test('isolated PostgreSQL validates authenticated requests, limits, RLS, admin a
     `)
     const sql = fs.readFileSync(path.join(__dirname, '../../supabase/migrations/20261123092000_add_document_delivery.sql'), 'utf8')
     await db.exec(sql)
+    await db.exec(fs.readFileSync(path.join(__dirname, '../../supabase/migrations/20261224130000_complete_document_delivery.sql'), 'utf8'))
     async function as(user, sql, params = []) {
       await db.exec(`reset role; select set_config('request.jwt.claim.sub','${user}',false); set role authenticated;`)
       return db.query(sql, params)
@@ -98,6 +101,45 @@ test('isolated PostgreSQL validates authenticated requests, limits, RLS, admin a
     await as(admin, 'insert into storage.objects(bucket_id,name,metadata) values(\'ece-documents\',$1,$2)', [`${owner}/${second}/original.pdf`, JSON.stringify({ mimetype: 'application/pdf', size: 10 })])
     await as(admin, 'select public.admin_finish_document_request($1)', [second])
     assert.equal((await as(owner, 'select public.document_object_access($1,false) ok', [`${owner}/${second}/original.pdf`])).rows[0].ok, true)
+
+    const wordMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    const pdf = JSON.stringify({ mimetype: 'application/pdf', size: 128 })
+    const word = JSON.stringify({ mimetype: wordMime, size: 512 })
+    const translated = (await as(other, "select public.submit_document_request('My existing paper',null,null,'international',true,false,false) id")).rows[0].id
+    const privateSource = `${other}/${translated}/source.pdf`
+    const translatedWord = `${other}/${translated}/translation.docx`
+    await assert.rejects(() => as(admin, 'select public.admin_prepare_document_request($1,false,true,\'Verified waiver\')', [translated]), /cannot be prepared/)
+    await assert.rejects(() => as(owner, "insert into storage.objects(bucket_id,name,metadata) values('ece-documents',$1,$2)", [privateSource, pdf]), /row-level security/)
+    await as(other, "insert into storage.objects(bucket_id,name,metadata) values('ece-documents',$1,$2)", [privateSource, pdf])
+    assert.equal((await as(owner, 'select public.document_object_access($1,false) ok', [privateSource])).rows[0].ok, false)
+    assert.equal((await as(admin, 'select public.document_object_access($1,false) ok', [privateSource])).rows[0].ok, true)
+    await as(admin, 'select public.admin_prepare_document_request($1,false,true,\'Verified waiver\')', [translated])
+    assert.equal((await as(other, 'select public.document_object_access($1,true) ok', [privateSource])).rows[0].ok, false)
+    await as(admin, "insert into storage.objects(bucket_id,name,metadata) values('ece-documents',$1,$2)", [translatedWord, word])
+    await as(admin, 'select public.admin_finish_document_request($1)', [translated])
+    assert.equal((await as(other, 'select public.document_object_access($1,false) ok', [translatedWord])).rows[0].ok, true)
+    assert.equal((await as(other, 'select public.document_object_access($1,false) ok', [`${other}/${translated}/original.pdf`])).rows[0].ok, false)
+
+    const credited = (await as(other, "select public.submit_document_request('Credit paper with translation',null,null,'international',true,true,true) id")).rows[0].id
+    await db.exec(`reset role; insert into public.account_memberships values('${other}',0,1);`)
+    await as(admin, 'select public.admin_prepare_document_request($1)', [credited])
+    const creditedPdf = `${other}/${credited}/original.pdf`
+    const creditedWord = `${other}/${credited}/translation.docx`
+    await as(admin, "insert into storage.objects(bucket_id,name,metadata) values('ece-documents',$1,$2)", [creditedPdf, pdf])
+    await assert.rejects(() => as(admin, 'select public.admin_finish_document_request($1)', [credited]), /Word/)
+    await db.exec('reset role;')
+    assert.equal((await db.query('select international_credits from public.account_memberships')).rows[0].international_credits, 1)
+    await as(admin, "insert into storage.objects(bucket_id,name,metadata) values('ece-documents',$1,$2)", [creditedWord, word])
+    await as(admin, 'select public.admin_finish_document_request($1)', [credited])
+    await as(admin, 'select public.admin_finish_document_request($1)', [credited])
+    const creditedRequest = (await as(other, 'select public.list_document_requests(false) data')).rows[0].data.find(row => row.id === credited)
+    assert.equal(creditedRequest.credit_used, true)
+    assert.equal(creditedRequest.amount_cents, 100)
+    assert.equal((await as(other, 'select public.document_object_access($1,false) ok', [creditedPdf])).rows[0].ok, true)
+    assert.equal((await as(other, 'select public.document_object_access($1,false) ok', [creditedWord])).rows[0].ok, false)
+    await db.exec('reset role;')
+    assert.equal((await db.query('select international_credits from public.account_memberships')).rows[0].international_credits, 0)
+    assert.equal((await db.query('select count(*)::int n from public.membership_events')).rows[0].n, 1)
     // The service switch revokes storage and writes without erasing account history.
     await db.exec('reset role; update public.commerce_settings set paper_service_enabled=false;')
     assert.equal((await as(owner, 'select count(*)::integer n from storage.objects')).rows[0].n, 0)

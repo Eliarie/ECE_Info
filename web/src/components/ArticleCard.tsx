@@ -48,19 +48,22 @@ export default function ArticleCard({ article, bookmarked, onToggleBookmark, boo
             {title}
           </h3>
         </a>
-        <button
-          type="button"
-          disabled={bookmarkDisabled}
-          onClick={handleBookmark}
-          aria-label={bookmarked ? text.removeBookmark : text.addBookmark}
-          title={bookmarked ? text.removeBookmark : text.addBookmark}
-          aria-pressed={bookmarked}
-          className="article-entry-bookmark"
-        >
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill={bookmarked ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2">
-            <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
-          </svg>
-        </button>
+        <div className="article-actions">
+          <button
+            type="button"
+            disabled={bookmarkDisabled}
+            onClick={handleBookmark}
+            aria-label={bookmarked ? text.removeBookmark : text.addBookmark}
+            title={bookmarked ? text.removeBookmark : text.addBookmark}
+            aria-pressed={bookmarked}
+            className="article-entry-bookmark"
+          >
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill={bookmarked ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2">
+              <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+            </svg>
+          </button>
+        {article.module === 'research_frontier' && <PaperRequestAction paper={{ title, doi: article.doi, source: article.source_url, region: article.region }} language={language} />}
+        </div>
       </div>
 
       <div className="article-entry-meta">
@@ -92,7 +95,6 @@ export default function ArticleCard({ article, bookmarked, onToggleBookmark, boo
       ) : (
         <p className="mt-2 text-xs text-gray-400 italic">{text.noAbstract}</p>
       )}
-      {article.module === 'research_frontier' && <PaperRequestAction paper={{ title, doi: article.doi, source: article.source_url, region: article.region }} language={language} />}
     </article>
   )
 }
