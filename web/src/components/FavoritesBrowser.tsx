@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useEffect, useMemo, useState } from 'react'
 import { browserClient as supabase } from '@/lib/browserClient'
 import ArticleCard from '@/components/ArticleCard'
@@ -118,13 +119,11 @@ export default function FavoritesBrowser() {
   return (
     <div className="min-h-screen reading-page">
       <SiteHeader active="favorites" bookmarkCount={bookmarks.size} />
-      <main className="favorites-main">
-        <header className="favorites-intro">
+      <main id="main-content" tabIndex={-1} className="favorites-main">
+        <header className="favorites-intro page-heading">
           <div>
-            <h1>{zh ? '我的收藏' : 'My favorites'} <span>{bookmarks.size}</span></h1>
-            <p>{zh
-              ? '资料库里的文章发表满一年会自动移出；收藏的文章会一直保留，感兴趣的记得收藏。'
-              : 'Library articles are removed a year after publication. Favorites are kept for good.'}</p>
+            <h1>{zh ? '我的收藏' : 'My favorites'}</h1>
+            {bookmarks.size > 0 && <p>{zh ? `已收藏 ${bookmarks.size} 篇` : `${bookmarks.size} saved`}</p>}
           </div>
           {saved.length > 0 && (selecting
             ? <button type="button" className="favorites-text-button" onClick={exitSelecting}>{zh ? '完成' : 'Done'}</button>
@@ -168,12 +167,16 @@ export default function FavoritesBrowser() {
 
         <div className="favorites-list">
           {syncError ? <div className="favorites-empty" role="alert"><p>{zh ? '收藏暂时无法同步。' : 'Favorites sync is temporarily unavailable.'}</p><button type="button" className="favorites-text-button" onClick={() => window.location.reload()}>{text.retryFavorites}</button></div>
-            : !syncReady || loading ? <div className="favorites-empty">{text.loadingFavorites}</div>
+            : !syncReady || loading ? <div className="favorites-empty" role="status">{text.loadingFavorites}</div>
             : failed ? <div role="alert" className="favorites-empty">
                 <p>{text.favoritesFailed}</p>
                 <button type="button" className="favorites-text-button" onClick={() => setAttempt((n) => n + 1)}>{text.retryFavorites}</button>
               </div>
-            : saved.length === 0 ? <div className="favorites-empty">{text.emptyFavorites}</div>
+            : saved.length === 0 ? <section className="favorites-empty favorites-start">
+                <h2>{zh ? '还没有收藏' : 'No favorites yet'}</h2>
+                <p>{zh ? '在文章库点书签即可收藏。文章移出资料库后，收藏仍会保留。' : 'Bookmark an article in the library to save it here. Favorites remain after the article leaves the library.'}</p>
+                <Link className="control-primary" href="/browse/">{zh ? '浏览文章' : 'Browse articles'}</Link>
+              </section>
             : visible.length === 0 ? <div className="favorites-empty">{zh ? '这个筛选条件下没有收藏。' : 'No favorites match this filter.'}</div>
             : paginated.map((article) => (
               <div key={article.id} className={`favorites-item${selecting ? ' is-selecting' : ''}${selected.has(article.id) ? ' is-selected' : ''}`}>

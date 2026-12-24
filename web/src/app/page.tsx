@@ -323,12 +323,6 @@ function WeeklyPage() {
 
   const overviewParagraphs = useMemo(() => toParagraphs(overview), [overview])
   const previewText = `${(overviewParagraphs[0] ?? '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').slice(0, 135)}…`
-  const ghostParagraphs = useMemo(() => {
-    const seed = previewText.replace(/…$/, '')
-    if (!seed) return []
-    const shift = (n: number) => seed.slice(n) + seed.slice(0, n)
-    return [shift(0) + shift(40).slice(0, 60), shift(70) + shift(20).slice(0, 50)]
-  }, [previewText])
 
   const resolveDigestRef = useMemo(() => byPosition(orderedArticles), [orderedArticles])
   const toggleOverview = () => setOverviewCollapsed((collapsed) => !collapsed)
@@ -464,12 +458,11 @@ function WeeklyPage() {
                     <div id="digest-overview-body">
                       {!fullDigest ? <div className="digest-free-preview">
                         <p>{previewText}</p>
-                        {/* 半透明遮罩：只示意完整解读的篇幅。免费账号拿不到全文，遮罩下是开头文字的模糊复写，不含付费内容 */}
-                        <div className="digest-veil">
-                          <div className="digest-veil-ghost" aria-hidden="true">
-                            {ghostParagraphs.map((paragraph, i) => <p key={i}>{paragraph}</p>)}
-                          </div>
-                          <div className="digest-reading-gate"><strong>{displayLanguage === 'zh' ? '继续读本周完整解读' : 'Read the full weekly overview'}</strong><p>{displayLanguage === 'zh' ? 'Plus 可读完整综述、论文结论与往期周报。下方文献摘要与原文入口免费。' : 'Plus members can read the full overview, findings and archive. Abstracts and source links below are free.'}</p>{preview.enabled ? <button type="button" onClick={() => preview.setPlan('weekly')}>{displayLanguage === 'zh' ? '以 Plus 身份预览' : 'Preview as Plus'}</button> : <Link href="/account/#account-plans">{displayLanguage === 'zh' ? '查看 Plus 权益' : 'View Plus benefits'}</Link>}</div>
+                        <div className="digest-reading-options">
+                          <a className="control-primary" href="#digest-papers-title">{displayLanguage === 'zh' ? '查看本期论文' : 'Browse this issue’s papers'}</a>
+                          {preview.enabled
+                            ? <button type="button" className="control-secondary" onClick={() => preview.setPlan('weekly')}>{displayLanguage === 'zh' ? '以 Plus 身份预览' : 'Preview as Plus'}</button>
+                            : <Link className="control-secondary" href="/account/#account-plans">{displayLanguage === 'zh' ? '用 Plus 阅读完整周报' : 'Read the full issue with Plus'}</Link>}
                         </div>
                       </div> : overviewCollapsed ? (
                         // 收起时只露出开头两行，点一下展开

@@ -44,14 +44,16 @@ export default function PaperApplicationList({ drafts, credits, canSubmit, signI
   }
 
   return <section className={styles.application} aria-labelledby="paper-application-title">
-    <div className={styles.heading}>
-      <h3 id="paper-application-title">{t('申请清单', 'Request list')}{drafts.length > 0 && <span className={styles.count}>{drafts.length}</span>}</h3>
+    <div className={drafts.length ? styles.heading : styles.applicationStart}>
+      <div>
+        <h3 id="paper-application-title">{t('申请清单', 'Request list')}{drafts.length > 0 && <span className={styles.count}>{drafts.length}</span>}</h3>
+        {!drafts.length && <p className={styles.note}>{t('先选一篇论文，再决定是否需要中文 Word。', 'Choose a paper, then decide whether you need the Chinese Word translation.')}</p>}
+      </div>
       <div className={styles.actions}>
         <Link className={drafts.length ? styles.button : styles.primary} href="/browse/">{t('从文章库选论文', 'Choose papers from the library')}</Link>
         <button type="button" className={styles.textAction} disabled={submitting} aria-controls="manual-paper-entry" aria-expanded={entryOpen} onClick={() => { setEntryOpen(!entryOpen); setEntryError('') }}>{t('手动添加', 'Add manually')}</button>
       </div>
     </div>
-    {!drafts.length && <p className={styles.note}>{t('选好论文后，可逐篇勾选英文译中文 Word。', 'Select papers, then choose which ones need a Chinese Word translation.')}</p>}
     <form id="manual-paper-entry" className={styles.form} hidden={!entryOpen} onSubmit={addManual}>
       <label>{t('论文标题', 'Paper title')}<input required name="title" minLength={3} maxLength={400} /></label>
       <div className={styles.fields}>
@@ -62,7 +64,7 @@ export default function PaperApplicationList({ drafts, credits, canSubmit, signI
       <div className={styles.actions}><button type="submit" className={styles.button} disabled={submitting}>{t('加入申请清单', 'Add to request list')}</button></div>
       {entryError && <p role="alert" className={styles.error}>{entryError}</p>}
     </form>
-    {drafts.length > 0 && <>
+    {drafts.length > 0 && <div className={styles.quoteLayout}>
       <ul className={styles.drafts}>
         {drafts.map(draft => <li key={draft.key} className={styles.draft}>
           <div className={styles.heading}>
@@ -77,18 +79,20 @@ export default function PaperApplicationList({ drafts, credits, canSubmit, signI
           </div>
         </li>)}
       </ul>
-      <section className={styles.estimate} aria-labelledby="paper-estimate-title">
-        <div><h4 id="paper-estimate-title">{t('预计费用', 'Estimated cost')}</h4><p className={styles.note}>{t('原文', 'Originals')} {formatCny(originalCents)} · {t('翻译', 'Translations')} {formatCny(translationCents)}{creditValueCents > 0 && <> · {t('额度试算', 'Estimated credits')} −{formatCny(creditValueCents)}</>}</p></div>
-        <output aria-live="polite" aria-labelledby="paper-estimate-title">{formatCny(originalCents + translationCents - creditValueCents)}</output>
-        {canEstimateCredits && <label className={`${styles.checkbox} ${styles.estimateHelp}`}><input type="checkbox" checked={applyCredits} onChange={event => setApplyCredits(event.target.checked)} />{t('试算已确认的国内 / 国外额度', 'Estimate with confirmed domestic and international credits')}</label>}
-        <p className={styles.estimateHelp}>{t('公开全文免原文获取费，实际费用以逐篇核验为准。', 'Open-access originals are free. Final costs are confirmed per paper.')}</p>
-      </section>
-      <div className={styles.submitRow}>
-        {canSubmit ? <button className={styles.primary} type="button" onClick={onSubmit} disabled={submitting}>{submitting ? t('正在提交…', 'Submitting…') : t(`提交 ${drafts.length} 篇申请`, `Submit ${drafts.length} requests`)}</button>
-          : signIn && <Link className={styles.primary} href="/settings/?from=papers#account">{t('登录查看服务状态', 'Sign in to check availability')}</Link>}
-        <span className={styles.note}>{t('清单暂存在当前标签页。', 'The list is saved in this tab.')}</span>
+      <div className={styles.quoteSummary}>
+        <section className={styles.estimate} aria-labelledby="paper-estimate-title">
+          <div><h4 id="paper-estimate-title">{t('预计费用', 'Estimated cost')}</h4><p className={styles.note}>{t('原文', 'Originals')} {formatCny(originalCents)} · {t('翻译', 'Translations')} {formatCny(translationCents)}{creditValueCents > 0 && <> · {t('额度试算', 'Estimated credits')} −{formatCny(creditValueCents)}</>}</p></div>
+          <output aria-live="polite" aria-labelledby="paper-estimate-title">{formatCny(originalCents + translationCents - creditValueCents)}</output>
+          {canEstimateCredits && <label className={`${styles.checkbox} ${styles.estimateHelp}`}><input type="checkbox" checked={applyCredits} onChange={event => setApplyCredits(event.target.checked)} />{t('试算已确认的国内 / 国外额度', 'Estimate with confirmed domestic and international credits')}</label>}
+          <p className={styles.estimateHelp}>{t('公开全文免原文获取费，实际费用以逐篇核验为准。', 'Open-access originals are free. Final costs are confirmed per paper.')}</p>
+        </section>
+        <div className={styles.submitRow}>
+          {canSubmit ? <button className={styles.primary} type="button" onClick={onSubmit} disabled={submitting}>{submitting ? t('正在提交…', 'Submitting…') : t(`提交 ${drafts.length} 篇申请`, `Submit ${drafts.length} requests`)}</button>
+            : signIn && <Link className={styles.primary} href="/settings/?from=papers#account">{t('登录查看服务状态', 'Sign in to check availability')}</Link>}
+          <span className={styles.note}>{t('清单暂存在当前标签页。', 'The list is saved in this tab.')}</span>
+        </div>
       </div>
-    </>}
+    </div>}
     <details className={styles.pricingRules}>
       <summary>{t('费用与交付规则', 'Pricing and delivery rules')}</summary>
       <ul>

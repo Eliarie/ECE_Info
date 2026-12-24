@@ -36,7 +36,7 @@ export default function ArticleCard({ article, bookmarked, onToggleBookmark, boo
   }
 
   return (
-    <div className="relative border border-gray-200 rounded-lg p-4 hover:border-gray-300 transition-colors">
+    <article className="article-entry">
       {toast && (
         <div className="absolute top-2 right-2 bg-gray-800 text-white text-xs px-3 py-1.5 rounded-lg shadow-lg z-10 animate-fade-in">
           {toast}
@@ -44,7 +44,7 @@ export default function ArticleCard({ article, bookmarked, onToggleBookmark, boo
       )}
       <div className="flex items-start gap-2">
         <a href={article.source_url} target="_blank" rel="noopener noreferrer" className="group flex-1 min-w-0">
-          <h3 className="text-base font-medium text-gray-900 group-hover:text-accent-600 leading-snug">
+          <h3 className="article-entry-title">
             {title}
           </h3>
         </a>
@@ -54,11 +54,8 @@ export default function ArticleCard({ article, bookmarked, onToggleBookmark, boo
           onClick={handleBookmark}
           aria-label={bookmarked ? text.removeBookmark : text.addBookmark}
           title={bookmarked ? text.removeBookmark : text.addBookmark}
-          className={`flex-shrink-0 mt-0.5 p-1 rounded transition-colors ${
-            bookmarked
-              ? 'text-amber-500 hover:text-amber-600'
-              : 'text-gray-300 hover:text-gray-500'
-          }`}
+          aria-pressed={bookmarked}
+          className="article-entry-bookmark"
         >
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill={bookmarked ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2">
             <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
@@ -66,7 +63,7 @@ export default function ArticleCard({ article, bookmarked, onToggleBookmark, boo
         </button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 mt-2 text-xs text-gray-500">
+      <div className="article-entry-meta">
         <span>{article.source_name}</span>
         {date && <><span>·</span><span>{date}</span></>}
         {article.authors?.length > 0 && (
@@ -79,13 +76,14 @@ export default function ArticleCard({ article, bookmarked, onToggleBookmark, boo
 
       {abstract ? (
         <div className="mt-2">
-          <p className={`text-sm text-gray-600 leading-relaxed ${expanded ? '' : 'line-clamp-3'}`}>
+          <p className={`article-entry-abstract ${expanded ? '' : 'line-clamp-3'}`}>
             {abstract}
           </p>
           {abstract.length > 150 && (
             <button
               onClick={() => setExpanded(!expanded)}
-              className="text-xs text-accent-500 mt-1 hover:underline"
+              aria-expanded={expanded}
+              className="article-entry-expand"
             >
               {expanded ? text.collapse : text.expand}
             </button>
@@ -95,6 +93,6 @@ export default function ArticleCard({ article, bookmarked, onToggleBookmark, boo
         <p className="mt-2 text-xs text-gray-400 italic">{text.noAbstract}</p>
       )}
       {article.module === 'research_frontier' && <PaperRequestAction paper={{ title, doi: article.doi, source: article.source_url, region: article.region }} language={language} />}
-    </div>
+    </article>
   )
 }

@@ -1,11 +1,11 @@
 .page { min-height: 100vh; background: var(--site-tint); color: var(--site-ink); }
 .main { max-width: 58rem; margin: 0 auto; padding: clamp(1.4rem, 5vw, 3.2rem) clamp(1rem, 4vw, 2rem) 4rem; }
 .heading { margin-block: .65rem 1.5rem; }
-.heading h1 { font-size: clamp(1.8rem, 4.5vw, 2.55rem); font-weight: 700; line-height: 1.2; }
+.heading h1 { font-size: var(--page-title); font-weight: 700; line-height: 1.2; }
 .history { margin-top: 1.25rem; padding: 1.25rem; background: var(--site-surface); border: 1px solid var(--site-line); border-radius: var(--site-radius); }
 .checkout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.25rem; align-items: start; }
 .summary, .payment, .state { background: var(--site-surface); border: 1px solid var(--site-line); padding: clamp(1rem, 4vw, 2rem); border-radius: var(--site-radius); }
-.summary h2, .payment h2, .state h2 { font-size: 1.2rem; font-weight: 680; line-height: 1.35; }
+.summary h2, .payment h2, .state h2 { font-size: var(--section-title); font-weight: 680; line-height: 1.35; }
 .summary p, .payment p, .state p { margin-block: .65rem; color: var(--site-muted); line-height: 1.65; }
 .prices { margin-block: 1.25rem; border-block: 1px solid var(--site-line); padding-block: .5rem; }
 .prices div { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; padding-block: .45rem; }
@@ -25,4 +25,7 @@
 }
 @media (max-width: 700px) {
   .checkout { grid-template-columns: 1fr; gap: .8rem; }
+  .summary, .payment, .state { padding: 1.15rem; }
+  .prices { margin-block: .7rem; }
+  .prices div { padding-block: .3rem; }
 }

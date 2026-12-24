@@ -1,8 +1,9 @@
 .page { min-height: 100vh; background: var(--site-background); color: var(--site-ink); }
-.main { max-width: var(--site-width); margin: auto; padding: 2.5rem 2rem 4rem; font-size: .875rem; line-height: 1.75; }
+.main { max-width: var(--site-width); margin: auto; padding: 2.5rem 2rem 4rem; font-size: var(--body-copy); line-height: 1.65; }
 .main :is(a, button, input, select, summary):focus-visible { outline: 2px solid var(--site-accent); outline-offset: 4px; }
-.intro { display: flex; justify-content: space-between; align-items: flex-start; gap: 1.5rem; }
-.intro h1 { font-size: 2rem; font-weight: 700; letter-spacing: -.035em; margin: .25rem 0 .5rem; }
+.intro { display: flex; justify-content: space-between; align-items: center; gap: .75rem; }
+.intro > div { min-width: 0; }
+.intro > a { flex-shrink: 0; }
 .eyebrow { font-size: .75rem; color: var(--site-muted); }
 .identity { color: var(--site-muted); overflow-wrap: anywhere; max-width: 42rem; }
 .primary, .secondary { display: inline-flex; justify-content: center; align-items: center; text-align: center; min-height: 2.75rem; padding: .55rem 1rem; border: 1px solid var(--control-border); border-radius: var(--control-radius); font-size: .8125rem; line-height: 1.5; font-weight: 500; cursor: pointer; }
@@ -14,13 +15,15 @@
 .secondary:disabled { color: var(--site-muted); background: var(--site-background); cursor: not-allowed; }
 .notice { margin-top: 1.25rem; padding: 1rem 1.2rem; border: 1px solid var(--site-line); border-left: 3px solid var(--site-accent); border-radius: var(--site-radius); background: var(--site-surface); font-size: .8125rem; }
 .notice p { color: var(--site-muted); margin-top: .2rem; }
-.sectionNav { display: flex; gap: 1.75rem; border-bottom: 1px solid var(--site-line); margin-top: 1.4rem; overflow-x: auto; }
-.sectionNav a { padding: .7rem 0; white-space: nowrap; color: var(--site-muted); }
+.workspace { display: grid; grid-template-columns: 12rem minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+.content { min-width: 0; }
+.sectionNav { display: grid; gap: .2rem; padding: .45rem; background: var(--site-surface); border: 1px solid var(--site-line); border-radius: var(--site-radius); }
+.sectionNav a { display: flex; align-items: center; min-height: var(--control-height); padding: .45rem .8rem; border-radius: var(--control-radius); color: var(--site-muted); }
 .sectionNav a:hover { color: var(--site-ink); }
-.section { margin-top: 1.5rem; padding: 1.75rem; border: 1px solid var(--site-line); border-radius: var(--site-radius); background: var(--site-surface); scroll-margin-top: 11rem; }
+.section { padding: 1.75rem; border: 1px solid var(--site-line); border-radius: var(--site-radius); background: var(--site-surface); scroll-margin-top: 11rem; }
 .sectionHeading { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
-.sectionHeading h2 { font-size: 1.15rem; font-weight: 700; }
-.sectionHeading h3 { font-size: .95rem; font-weight: 650; }
+.sectionHeading h2 { font-size: var(--section-title); font-weight: 700; }
+.sectionHeading h3 { font-size: 1.0625rem; font-weight: 650; }
 .sectionHeading > div > p { margin-top: .2rem; }
 .badge { display: inline-flex; align-items: center; border-radius: 1rem; border: 1px solid var(--site-line); padding: .1rem .55rem; background: var(--site-background); font-size: .7rem; color: var(--site-muted); font-weight: 500; }
 .muted, .note { color: var(--site-muted); }
@@ -57,12 +60,11 @@
 .plans { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 1rem; margin-top: 1.25rem; }
 .planIntro { margin-top: .45rem; color: var(--site-muted); }
 .planMember { margin-top: .8rem; }
-.plan > a { margin-top: 1.25rem; }
+.plan > a { margin-top: 1rem; width: 100%; }
 .plan { min-width: 0; padding: 1.25rem; border: 1px solid var(--site-line); border-radius: var(--site-radius); display: flex; flex-direction: column; align-items: flex-start; }
-.plan[data-current] { border-color: var(--site-muted); }
-.plan > p:not(.price) { color: var(--site-muted); font-size: .8rem; flex: 1; }
-.price { font-size: 1.8rem; font-weight: 650; margin: .75rem 0; }
-.price span { font-size: .75rem; font-weight: 400; color: var(--site-muted); }
+.plan > p:not(.price) { color: var(--site-muted); font-size: .875rem; flex: 1; }
+.price { font-size: 1.8rem; font-weight: 680; margin: .55rem 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.price span { font-size: .85rem; font-weight: 400; color: var(--site-muted); }
 .plan button { margin-top: 1.2rem; width: 100%; }
 .purchaseAction:not(:empty) { margin-top: 1.2rem; width: 100%; }
 .purchaseAction :is(a, button) { flex: 1 1 auto; }
@@ -73,20 +75,15 @@
 .inviteRules li + li { margin-top: .65rem; }
 .referral { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin-top: 1rem; }
 .referral code { overflow-wrap: anywhere; }
-.footer { margin-top: 1.75rem; display: flex; justify-content: space-between; gap: 1rem; font-size: .8rem; color: var(--site-muted); }
-.footer a:hover { color: var(--site-ink); }
 @media (max-width: 800px) { .main { padding: 1.75rem 1.25rem 3rem; } .section { padding: 1.3rem; } .benefitGrid { gap: 1rem; } .plans { gap: .65rem; } .plan { padding: 1rem; } .plan .sectionHeading { gap: .35rem; } }
-@media (max-width: 600px) { .main { padding: 1.4rem 1rem 2.5rem; } .intro { flex-direction: column; gap: .85rem; } .intro h1 { font-size: 1.75rem; } .intro > a { align-self: flex-start; } .section { padding: 1.15rem; scroll-margin-top: 10rem; } .sectionNav { gap: 1.5rem; font-size: .8rem; } .benefitOverview { align-items: flex-start; } .benefitOverview h3 { font-size: 1.5rem; } .planPrice { font-size: 1.35rem; } .benefitGrid, .plans { grid-template-columns: 1fr; gap: 0; } .benefit + .benefit { border-top: 1px solid var(--site-line); padding-top: 1.1rem; margin-top: 1.1rem; } .benefit p { max-width: 34rem; } .plan + .plan { margin-top: .8rem; } .delivery summary { flex-direction: column; align-items: flex-start; gap: .65rem; padding: 1rem; } .deliveryState { text-align: left; display: flex; width: 100%; justify-content: space-between; gap: .75rem; } .detailHint { margin: 0; } .payment { flex-direction: column; align-items: flex-start; gap: .8rem; } .footer { flex-wrap: wrap; } }
+@media (max-width: 600px) { .main { padding: 1.4rem 1rem 2.5rem; } .section { padding: 1.15rem; scroll-margin-top: 10rem; } .benefitOverview { align-items: flex-start; } .benefitOverview h3 { font-size: 1.5rem; } .planPrice { font-size: 1.35rem; } .benefitGrid, .plans { grid-template-columns: 1fr; gap: 0; } .benefit + .benefit { border-top: 1px solid var(--site-line); padding-top: 1.1rem; margin-top: 1.1rem; } .benefit p { max-width: 34rem; } .plan + .plan { margin-top: .8rem; } .delivery summary { flex-direction: column; align-items: flex-start; gap: .65rem; padding: 1rem; } .deliveryState { text-align: left; display: flex; width: 100%; justify-content: space-between; gap: .75rem; } .detailHint { margin: 0; } .payment { flex-direction: column; align-items: flex-start; gap: .8rem; } }
 
 /* One task at a time; the active membership card floats above the quiet canvas. */
 .page { background: var(--depth-canvas); }
 .main { padding-top: var(--depth-space-lg); }
-.intro h1 { font-size: var(--depth-text-title); }
-.previewNote { margin-top: var(--depth-space-sm); color: var(--site-muted); font-size: var(--depth-text-small); }
-.sectionNav { width: fit-content; max-width: 100%; gap: var(--depth-space-xs); padding: var(--depth-space-xs); margin-top: var(--depth-space-md); border: 1px solid var(--depth-edge); border-radius: var(--depth-radius-small); background: var(--depth-glass); box-shadow: var(--depth-shadow-soft); }
-.sectionNav a { padding: .55rem var(--depth-space-sm); border-radius: var(--site-radius); font-weight: 500; }
+.previewNote { margin-bottom: var(--depth-space-sm); color: var(--site-muted); font-size: .875rem; }
 .sectionNav a[aria-current] { color: var(--site-highlight); background: var(--site-highlight-tint); font-weight: 650; }
-.section { border-color: var(--depth-edge); border-radius: var(--depth-radius); box-shadow: var(--depth-shadow); padding: var(--depth-space-lg); margin-top: var(--depth-space-md); }
+.section { border-color: var(--depth-edge); border-radius: var(--depth-radius); box-shadow: var(--depth-shadow); padding: clamp(1.15rem, 3vw, 2rem); }
 .section[hidden] { display: none; }
 .benefitOverview { padding: var(--depth-space-md) 0; }
 .benefitOverview h3 { font-size: 2.25rem; }
@@ -94,12 +91,27 @@
 .benefit { padding: var(--depth-space-sm); border: 1px solid var(--depth-edge); border-radius: var(--depth-radius-small); background: var(--depth-canvas); }
 .benefit h3 { margin-top: 0; }
 .plan { border-radius: var(--depth-radius-small); background: var(--depth-canvas); }
-.plan[data-current] { background: var(--site-surface); border-color: var(--site-muted); box-shadow: var(--depth-shadow-soft); }
-.footer { padding-inline: var(--depth-space-xs); }
+.plan[data-current] { background: var(--site-surface); border-color: var(--site-highlight-line); }
 @media (max-width: 600px) {
   .section { padding: var(--depth-space-md); }
-  .sectionNav { width: 100%; gap: 0; }
-  .sectionNav a { flex: 1; padding-inline: .5rem; text-align: center; font-size: var(--depth-text-small); }
   .benefitGrid { gap: var(--depth-space-sm); }
   .benefit + .benefit { margin: 0; padding: var(--depth-space-sm); }
+}
+
+@media (max-width: 960px) {
+  .workspace { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .sectionNav { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .sectionNav a { justify-content: center; text-align: center; padding-inline: .25rem; font-size: .875rem; }
+}
+@media (max-width: 680px) {
+  .plans { grid-template-columns: minmax(0, 1fr); gap: .7rem; }
+  .plan { display: grid; grid-template-columns: minmax(0,1fr) auto; column-gap: .55rem; align-items: center; }
+  .plan + .plan { margin-top: 0; }
+  .plan .price { margin: 0; font-size: 1.45rem; }
+  .plan > p:not(.price), .plan > :is(a,button) { grid-column: 1 / -1; }
+  .plan > p:not(.price) { margin-top: .2rem; }
+  .plan > :is(a,button) { width: fit-content; margin-top: .75rem; }
+}
+@media (max-width: 370px) {
+  .sectionNav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

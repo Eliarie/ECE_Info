@@ -19,15 +19,15 @@ interface Props {
 // on the right as a small segmented switch. No extra divider or pill styles.
 export default function TabBar({ module, region, language, onModuleChange, onRegionChange }: Props) {
   return (
-    <div className="flex items-center justify-between gap-3">
-      <div className="flex gap-1" role="group" aria-label={language === 'zh' ? '内容类型' : 'Content type'}>
+    <div className="article-filter-bar">
+      <div className="flex flex-wrap gap-1" role="group" aria-label={language === 'zh' ? '内容类型' : 'Content type'}>
         {MODULES.map((m) => (
           <button
             key={m}
             type="button"
             aria-pressed={module === m}
             onClick={() => onModuleChange(m)}
-            className={`min-h-10 whitespace-nowrap rounded-lg px-2.5 text-sm transition-colors sm:px-3 ${
+            className={`min-h-[44px] rounded-lg px-2.5 text-sm transition-colors sm:px-3 ${
               module === m
                 ? 'choice-active'
                 : 'text-gray-500 hover:text-gray-900'
@@ -44,7 +44,7 @@ export default function TabBar({ module, region, language, onModuleChange, onReg
             type="button"
             aria-pressed={region === r}
             onClick={() => onRegionChange(r)}
-            className={`min-h-9 rounded-md px-3 text-xs transition-colors ${
+            className={`min-h-10 rounded-md px-3 text-sm transition-colors ${
               region === r
                 ? 'bg-white font-semibold text-gray-900 shadow-sm'
                 : 'text-gray-500 hover:text-gray-900'

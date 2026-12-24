@@ -143,7 +143,7 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
   const { language: displayLanguage } = useSitePreferences()
   const text = UI_TEXT[displayLanguage]
   const sourceDropdownRef = useRef<HTMLDivElement | null>(null)
-  const resultsTopRef = useRef<HTMLDivElement | null>(null)
+  const resultsTopRef = useRef<HTMLElement | null>(null)
   const { bookmarks, toggleBookmark, syncReady } = useBookmarks(browserClient)
 
   useEffect(() => {
@@ -469,21 +469,29 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
     <div className="min-h-screen bg-gray-50">
       <SiteHeader active={showFavorites ? "favorites" : "articles"} bookmarkCount={bookmarks.size} />
 
-      <main id="main-content" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-4 sm:py-5 lg:px-8 lg:py-6">
+      <main id="main-content" tabIndex={-1} className="library-main">
         <header className="page-heading">
           <h1>{showFavorites ? (displayLanguage === 'zh' ? '我的收藏' : 'My favorites') : (displayLanguage === 'zh' ? '全部文章' : 'All articles')}</h1>
-          <p>{showFavorites ? (displayLanguage === 'zh' ? '回看你保存的论文、实践和政策。' : 'Revisit the papers, practice and policies you saved.') : (displayLanguage === 'zh' ? '搜索标题、关键词、期刊或 DOI。' : 'Search by title, keyword, journal or DOI.')}</p>
+          {showFavorites && <p>{displayLanguage === 'zh' ? '回看你保存的论文、实践和政策。' : 'Revisit the papers, practice and policies you saved.'}</p>}
         </header>
-        <div className="flex flex-col gap-6 lg:flex-row lg:gap-12">
+        <div className="article-workspace" data-topics={(!showFavorites && !globalSearch) || undefined}>
+          {!showFavorites && <section role="search" aria-label={displayLanguage === 'zh' ? '搜索已收录文章' : 'Search the library'} className="article-search-only">
+            <label htmlFor="article-search" className="sr-only">{displayLanguage === 'zh' ? '搜索文章' : 'Search articles'}</label>
+            <div className="relative">
+              <svg aria-hidden="true" className="pointer-events-none absolute left-3.5 top-3.5 text-slate-400" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /></svg>
+              <input id="article-search" type="search" maxLength={300} value={search} onChange={(event) => { setSearch(event.target.value); setPage(1) }} placeholder={displayLanguage === 'zh' ? '搜索标题、关键词、期刊或 DOI' : 'Search titles, keywords, journals or DOI'} className="h-12 w-full rounded-xl border border-slate-200 bg-white pl-11 pr-16 text-[15px] text-slate-900 shadow-sm placeholder:text-slate-400 focus:border-slate-400 focus:outline-none focus:ring-4 focus:ring-slate-100" />
+              {search && <button type="button" onClick={() => { setSearch(''); setPage(1); document.getElementById('article-search')?.focus() }} className="absolute right-2 top-2 rounded px-2 py-1.5 text-xs text-slate-600 hover:bg-slate-100 focus-visible:ring-2">{displayLanguage === 'zh' ? '清空' : 'Clear'}</button>}
+            </div>
+          </section>}
           {/* 主题目录：手机/平板折叠菜单，大屏左侧竖排 */}
-          {!showFavorites && !globalSearch && <aside className="lg:w-60 lg:flex-shrink-0">
+          {!showFavorites && !globalSearch && <aside className="article-topics">
             <div className="lg:sticky lg:top-24">
               <p className="mb-3 hidden text-xs font-semibold uppercase tracking-wide text-gray-400 lg:block">
                 {text.topicCategory}
               </p>
               {/* 手机/平板：默认收起的主题菜单 */}
               {!showFavorites && (
-                <div className="-mx-4 border-b border-gray-100 bg-white px-4 py-2 shadow-sm lg:hidden">
+                <div className="mobile-topic-picker lg:hidden">
                   <button
                     type="button"
                     onClick={() => setTopicsOpen((open) => !open)}
@@ -585,16 +593,7 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
           </aside>}
 
           {/* 主内容区 */}
-          <div className="w-full min-w-0 flex-1">
-            {!showFavorites && <section role="search" aria-label={displayLanguage === 'zh' ? '搜索已收录文章' : 'Search the library'} className="article-search-only mb-5">
-              <label htmlFor="article-search" className="sr-only">{displayLanguage === 'zh' ? '搜索文章' : 'Search articles'}</label>
-              <div className="relative">
-                <svg aria-hidden="true" className="pointer-events-none absolute left-3.5 top-3.5 text-slate-400" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /></svg>
-                <input id="article-search" type="search" maxLength={300} value={search} onChange={(event) => { setSearch(event.target.value); setPage(1) }} placeholder={displayLanguage === 'zh' ? '搜索关键词、期刊或 DOI' : 'Search keywords, journals or DOI'} className="h-12 w-full rounded-xl border border-slate-200 bg-white pl-11 pr-16 text-[15px] text-slate-900 shadow-sm placeholder:text-slate-400 focus:border-slate-400 focus:outline-none focus:ring-4 focus:ring-slate-100" />
-                {search && <button type="button" onClick={() => { setSearch(''); setPage(1); document.getElementById('article-search')?.focus() }} className="absolute right-2 top-2 rounded px-2 py-1.5 text-xs text-slate-600 hover:bg-slate-100 focus-visible:ring-2">{displayLanguage === 'zh' ? '清空' : 'Clear'}</button>}
-              </div>
-
-            </section>}
+          <div className="article-results">
             {!showFavorites && !globalSearch && <TabBar
               module={module}
               region={region}
@@ -612,7 +611,7 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
             )}
 
             {!showFavorites && !globalSearch && (
-              <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+              <div className="mt-3 flex flex-col gap-2 sm:flex-row">
                 {sources.length > 1 && (
                   <div ref={sourceDropdownRef} className="relative w-full sm:w-72">
                     <button
@@ -728,7 +727,8 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
             )}
 
             <p role="note" className="mt-4 text-xs text-[#737373]">{text.translationNotice}</p>
-            <div id="article-results" ref={resultsTopRef} className="mt-2 scroll-mt-36 space-y-3 sm:scroll-mt-40">
+            <section id="article-results" aria-labelledby="article-results-title" ref={resultsTopRef} className="mt-2 scroll-mt-36 space-y-3 sm:scroll-mt-40">
+              <h2 id="article-results-title" className="sr-only">{displayLanguage === 'zh' ? '文章结果' : 'Article results'}</h2>
               {!showFavorites && (scopedLoading || (!scopeKey && loading)) ? (
                 <div role="status" className="text-center py-16 text-slate-600 text-sm">{text.loading}</div>
               ) : !showFavorites && (scopedError || (!scopeKey && loadError)) ? (
@@ -767,7 +767,7 @@ export default function ArticleBrowser({ favorites = false }: { favorites?: bool
                   />
                 ))
               )}
-            </div>
+            </section>
             {restFailed && !scopeKey && <button type="button" className="mt-4 rounded border px-4 py-2 text-sm" onClick={() => setLoadAttempt(value => value + 1)}>{displayLanguage === 'zh' ? '重新加载其余文章' : 'Retry remaining articles'}</button>}
 
             <Pagination

@@ -454,26 +454,23 @@ export default function ResearchPage() {
 
   const busy = phase !== 'idle'
   const review = current?.review ?? null
+  const hasLibrary = entries.length > 0 || !!current
 
   return (
     <div className="min-h-screen reading-page">
       <SiteHeader active="research" bookmarkCount={bookmarks.size} />
 
-      <main id="main-content" tabIndex={-1} className="research-main mx-auto max-w-2xl px-4 py-6 sm:py-10 lg:max-w-6xl lg:px-8">
+      <main id="main-content" tabIndex={-1} className="library-main research-main">
         <header className="page-heading"><h1>专题研究</h1><p>检索论文、整理综述或继续追踪已保存的主题。</p></header>
-        <div className="research-workspace lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-8">
+        <div className={hasLibrary ? "research-workspace lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-8" : "research-workspace research-first-search"}>
           {/* 大屏左栏：我的专题，随时切换 */}
-          <aside className="research-library hidden lg:block">
+          {hasLibrary && <aside className="research-library hidden lg:block">
             <div className="sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto pb-6 pr-1">
-              {!isStaticSite && (
+              {!isStaticSite && current && (
                 <button
                   type="button"
                   onClick={backToList}
-                  className={`flex h-9 w-full items-center justify-center gap-1.5 rounded-lg text-sm font-medium transition-colors ${
-                    current
-                      ? 'border border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:text-gray-900'
-                      : 'border border-accent-200 bg-accent-50 text-accent-700'
-                  }`}
+                  className="control-secondary w-full gap-1.5"
                 >
                   <span aria-hidden="true">＋</span> 新专题
                 </button>
@@ -510,7 +507,7 @@ export default function ResearchPage() {
                 </ul>
               )}
             </div>
-          </aside>
+          </aside>}
 
           <div className="research-content min-w-0">
             {current && <TopicTrackingControls topic={current.topic} />}
@@ -537,10 +534,10 @@ export default function ResearchPage() {
                       value={input}
                       onChange={(e) => setInput(e.target.value)}
                       aria-label="想要研究的主题"
-                      placeholder="例如：近10年 游戏中的同伴冲突"
+                      placeholder="例如：游戏中的同伴冲突…"
                       maxLength={80}
                       disabled={busy}
-                      className="h-12 min-w-0 flex-1 rounded-lg border border-[color:var(--control-border)] bg-white px-4 text-[15px] shadow-sm outline-none placeholder:text-gray-400 focus:border-gray-400 focus:ring-4 focus:ring-gray-100 disabled:bg-gray-100"
+                      className="h-12 min-w-0 flex-1 rounded-lg border border-[color:var(--control-border)] bg-white px-3 text-base outline-none placeholder:text-gray-400 focus:border-gray-400 focus:ring-4 focus:ring-gray-100 disabled:bg-gray-100"
                     />
                     <button
                       type="submit"
@@ -559,7 +556,7 @@ export default function ResearchPage() {
                         key={example}
                         type="button"
                         onClick={() => setInput(example)}
-                        className="rounded-full border border-gray-200 bg-white px-3 py-1 text-xs text-gray-600 hover:border-gray-400"
+                        className="min-h-10 rounded-lg border border-gray-200 bg-white px-3 py-1 text-sm text-gray-700 hover:border-gray-400 focus-visible:ring-2"
                       >
                         {example}
                       </button>
