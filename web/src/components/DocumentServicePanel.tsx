@@ -5,6 +5,8 @@ import { createClient } from '@supabase/supabase-js'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { browserClient } from '@/lib/browserClient'
 import { canDownloadDocument, documentServiceError, signedDocumentDownload, signedRequestFile, startDocumentDownload, uploadRequestFile, type DocumentKind, type DocumentRequest } from '@/lib/documentDelivery'
+import { PAPER_CHECKOUT_PATH, type PaperOrder } from '@/lib/paperCheckout'
+import { paperPaymentAction, paperPaymentChannels } from '@/lib/paperCheckoutClient'
 import { useAccount } from './AccountProvider'
 import { usePlanPreview } from './PlanPreviewProvider'
 import { removePaperDraft, usePaperDrafts, type PaperDraft } from '@/lib/paperDrafts'
@@ -17,7 +19,7 @@ const statusLabels: Record<DocumentRequest['status'], string> = {
 }
 const money = (cents: number) => `¥${(cents / 100).toFixed(2)}`
 
-function AdminControls({ request, refresh, enabled }: { request: DocumentRequest; refresh: () => Promise<void>; enabled: boolean }) {
+function AdminControls({ request, refresh, enabled, paymentConnected }: { request: DocumentRequest; refresh: () => Promise<void>; enabled: boolean; paymentConnected: boolean }) {
   const [free, setFree] = useState(request.free_original)
   const [waiver, setWaiver] = useState(request.fee_waiver)
   const [note, setNote] = useState(request.note)
@@ -66,12 +68,15 @@ function AdminControls({ request, refresh, enabled }: { request: DocumentRequest
         <button type="button" className={styles.primary} disabled={busy || !enabled || (retrieve && !request.original_ready) || (request.translate && !request.translation_ready) || free !== request.free_original || waiver !== request.fee_waiver || note.trim() !== request.note} onClick={() => void action('admin_finish_document_request', {})}>确认文件并交付</button>
       </>}
       {request.status !== 'failed' && <button type="button" className={styles.button} disabled={busy || !enabled || note.trim().length < 3} onClick={() => void action('admin_fail_document_request', { p_note: note })}>记录未能交付（不扣费）</button>}
-    </> : <p className={styles.note}>{request.status === 'ready' ? '文件已交付给申请人。' : '文件已核验。收费部分等待按篇支付开放。'}</p>}
+    </> : <p className={styles.note}>{request.status === 'ready' ? '文件已交付给申请人。' : paymentConnected ? '文件已核验，等申请人付款。' : '文件已核验，按篇收款待开放。'}</p>}
     {busy && <p role="status" className={styles.note}>正在保存，请稍候…</p>}{error && <p role="alert" className={styles.error}>{error}</p>}
   </div>
 }
 
-function RequestItem({ request, admin, enabled, refresh }: { request: DocumentRequest; admin: boolean; enabled: boolean; refresh: () => Promise<void> }) {
+function RequestItem({ request, admin, enabled, refresh, paymentConnected, checkout, paid, select }: {
+  request: DocumentRequest; admin: boolean; enabled: boolean; refresh: () => Promise<void>; paymentConnected: boolean
+  checkout?: PaperOrder; paid?: boolean; select?: { checked: boolean; set: (checked: boolean) => void }
+}) {
   const [busy, setBusy] = useState<DocumentKind | 'source' | null>(null)
   const [error, setError] = useState('')
   const retrieve = request.retrieve_original !== false
@@ -92,13 +97,18 @@ function RequestItem({ request, admin, enabled, refresh }: { request: DocumentRe
     catch (err) { setError(documentServiceError(err)) } finally { setBusy(null) }
   }
   return <article className={styles.item}>
-    <div className={styles.heading}><span className={styles.status}>{awaitingSource ? '待上传原文' : statusLabels[request.status]}</span><time className={styles.meta} dateTime={request.created_at}>{new Date(request.created_at).toLocaleDateString('zh-CN')}</time></div>
+    <div className={styles.heading}><span className={styles.status}>{awaitingSource ? '待上传原文' : paymentConnected && request.status === 'ready_awaiting_payment' ? '待付款' : statusLabels[request.status]}</span><time className={styles.meta} dateTime={request.created_at}>{new Date(request.created_at).toLocaleDateString('zh-CN')}</time></div>
     <h4>{request.title}</h4>
-    <p className={styles.note}>{retrieve ? (request.translate ? '原文 PDF＋中文 Word' : '原文 PDF') : '仅中文 Word'} · {request.status === 'ready' ? (request.credit_used ? '已使用 1 篇原文额度' : '免费交付') : request.status === 'ready_awaiting_payment' ? `核验费用 ${money(request.amount_cents)}` : `参考费用 ${money(request.amount_cents)}`}</p>
+    <p className={styles.note}>{retrieve ? (request.translate ? '原文 PDF＋中文 Word' : '原文 PDF') : '仅中文 Word'} · {request.status === 'ready' ? (paid ? '已付款' : request.credit_used ? '已使用 1 篇原文额度' : admin ? '已交付' : '免费交付') : request.status === 'ready_awaiting_payment' ? `核验费用 ${money(request.amount_cents)}` : `参考费用 ${money(request.amount_cents)}`}</p>
     {request.doi && <p className={styles.note}>DOI：{request.doi}</p>}
     {request.source_url && /^https?:\/\//i.test(request.source_url) && <a href={request.source_url} target="_blank" rel="noopener noreferrer" className={styles.link}>打开原始来源</a>}
     {request.note && <p className={styles.note}>处理说明：{request.note}</p>}
-    {request.status === 'ready_awaiting_payment' && <p className={styles.note}>{request.credit_used ? '原文已用额度交付。中文 Word 待按篇支付开放后领取。' : request.free_original ? '公开原文可以下载。中文 Word 待按篇支付开放后领取。' : '收费部分待按篇支付开放后领取。'}</p>}
+    {request.status === 'ready_awaiting_payment' && <p className={styles.note}>
+      {request.credit_used ? '原文已用额度交付。' : request.free_original ? '公开原文可以下载。' : ''}
+      {paymentConnected ? '收费文件到账后开放下载。' : '收费部分待按篇支付开放后领取。'}
+    </p>}
+    {select && <label className={styles.checkoutSelect}><input type="checkbox" checked={select.checked} onChange={event => select.set(event.target.checked)} aria-label={`结算 ${request.title}`} />加入本次结算</label>}
+    {checkout && <Link className={styles.textAction} href={`${PAPER_CHECKOUT_PATH}?order=${checkout.id}`}>{checkout.paid_at ? '查看结算详情' : '查看付款订单'}</Link>}
     {request.status === 'failed' && <p className={styles.note}>未能交付，不收费、不扣额度。可核对资料后重新申请。</p>}
     {readyFiles.length > 0 && <div className={styles.downloadActions}>
       {readyFiles.map(kind => <button type="button" className={styles.button} key={kind} disabled={!enabled || busy !== null} onClick={() => void download(kind)}>{busy === kind ? '正在下载…' : kind === 'original' ? '下载原文 PDF' : '下载中文 Word'}</button>)}
@@ -109,7 +119,7 @@ function RequestItem({ request, admin, enabled, refresh }: { request: DocumentRe
     {busy === 'source' && <p role="status" className={styles.note}>正在上传原文…</p>}
     <details className={styles.requestDetails}><summary>申请详情</summary><p className={styles.note}>申请编号 {request.id}</p></details>
     {error && <p role="alert" className={styles.error}>{error}</p>}
-    {admin && <AdminControls request={request} enabled={enabled} refresh={refresh} />}
+    {admin && <AdminControls request={request} enabled={enabled} refresh={refresh} paymentConnected={paymentConnected} />}
   </article>
 }
 
@@ -128,6 +138,10 @@ export default function DocumentServicePanel({ visible, credits, onPreviewSubmit
     if (visible && new URLSearchParams(window.location.search).get('papers') === 'history') setView('history')
   }, [visible])
   const [requests, setRequests] = useState<DocumentRequest[]>([])
+  const [orders, setOrders] = useState<PaperOrder[]>([])
+  const [checkoutIds, setCheckoutIds] = useState<string[]>([])
+  const [checkoutError, setCheckoutError] = useState('')
+  const [creatingCheckout, setCreatingCheckout] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [errors, setErrors] = useState<{ title: string; reason: string }[]>([])
   const [submitted, setSubmitted] = useState(0)
@@ -139,16 +153,19 @@ export default function DocumentServicePanel({ visible, credits, onPreviewSubmit
     const version = ++loadVersion.current
     setState('loading')
     try {
-      const [service, admin, list] = await Promise.all([
+      const [service, admin, list, channels, checkouts] = await Promise.all([
         browserClient.rpc('get_document_service_status'), browserClient.rpc('is_document_admin'),
         browserClient.rpc('list_document_requests', { p_admin: adminView }),
+        paperPaymentChannels(), adminView ? Promise.resolve(null) : browserClient.rpc('list_my_paper_orders'),
       ])
       if (service.error || admin.error || list.error || typeof service.data?.enabled !== 'boolean' || typeof admin.data !== 'boolean' || !Array.isArray(list.data)) throw new Error('Service unavailable')
       if (version !== loadVersion.current) return
+      if (channels.length && !adminView && (checkouts?.error || !Array.isArray(checkouts?.data))) throw new Error('Could not read payment orders')
       setEnabled(service.data.enabled)
-      setPaymentConnected(service.data.payment_connected === true)
+      setPaymentConnected(channels.length > 0)
       setIsAdmin(admin.data)
       setRequests(list.data as DocumentRequest[])
+      setOrders(Array.isArray(checkouts?.data) ? checkouts.data as PaperOrder[] : [])
       setState('ready')
     } catch {
       if (version === loadVersion.current) setState('error')
@@ -212,6 +229,21 @@ export default function DocumentServicePanel({ visible, credits, onPreviewSubmit
     if ((next === 'admin') !== adminView) { setState('loading'); setRequests([]) }
     setView(next)
   }
+  const orderByRequest = new Map(orders.filter(order => !order.closed_at).flatMap(order => order.items.map(item => [item.id, order] as const)))
+  const payable = paymentConnected && !adminView ? requests.filter(request => request.status === 'ready_awaiting_payment' && !orderByRequest.has(request.id)) : []
+  const selectedForCheckout = payable.filter(request => checkoutIds.includes(request.id))
+  async function createCheckout() {
+    if (!user || creatingCheckout || !selectedForCheckout.length) return
+    setCreatingCheckout(true)
+    setCheckoutError('')
+    try {
+      const result = await paperPaymentAction(user.id, { op: 'create', ids: selectedForCheckout.map(request => request.id) })
+      if (!result.id) throw new Error('暂时无法创建订单。')
+      window.location.assign(`${PAPER_CHECKOUT_PATH}?order=${result.id}`)
+    } catch (issue) {
+      setCheckoutError(issue instanceof Error ? issue.message : '暂时无法创建订单。')
+    } finally { setCreatingCheckout(false) }
+  }
   return <div className={styles.panel}>
     <div className={styles.paperViews} role="group" aria-label="论文服务任务">
       <button type="button" aria-pressed={view === 'select'} disabled={submitting} onClick={() => changeView('select')}>待申请{drafts.length > 0 && `（${drafts.length}）`}</button>
@@ -244,7 +276,19 @@ export default function DocumentServicePanel({ visible, credits, onPreviewSubmit
         : state === 'loading' ? <p role="status" className={styles.note}>正在读取申请…</p>
         : state === 'ready' && (requests.length === 0
           ? <div className={styles.historyEmpty}><p>{adminView ? '暂无待处理申请。' : '你还没有论文申请。'}</p>{!adminView && <button type="button" className={styles.textAction} onClick={() => changeView('select')}>去选论文</button>}</div>
-          : requests.map(request => <RequestItem key={request.id} request={request} admin={adminView && isAdmin} enabled={enabled} refresh={refresh} />))}
+          : <>
+            {payable.length > 0 && <div className={styles.checkoutBar}>
+              <div><strong>论文结算</strong><p className={styles.note}>{selectedForCheckout.length ? `已选 ${selectedForCheckout.length} 篇` : '勾选要一起付款的申请。'}</p></div>
+              <button type="button" className={styles.primary} disabled={creatingCheckout || selectedForCheckout.length === 0} onClick={() => void createCheckout()}>确认结算</button>
+              {checkoutError && <p role="alert" className={styles.error}>{checkoutError}</p>}
+            </div>}
+            {requests.map(request => <RequestItem key={request.id} request={request} admin={adminView && isAdmin} enabled={enabled} refresh={refresh}
+              paymentConnected={paymentConnected} checkout={orderByRequest.get(request.id)} paid={!!orderByRequest.get(request.id)?.paid_at}
+              select={payable.includes(request) ? {
+                checked: checkoutIds.includes(request.id),
+                set: checked => setCheckoutIds(current => checked ? [...new Set([...current, request.id])] : current.filter(id => id !== request.id)),
+              } : undefined} />)}
+          </>)}
     </section>}
   </div>
 }

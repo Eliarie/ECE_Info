@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { DisplayLanguage } from '@/lib/types'
 import { browserClient } from '@/lib/browserClient'
+import { PAPER_CHECKOUT_PATH, UUID_PATTERN } from '@/lib/paperCheckout'
 import { useAccount } from './AccountProvider'
 import { usePlanPreview } from './PlanPreviewProvider'
 
@@ -89,7 +90,8 @@ export default function AccountButton({ language, embedded = false, recoveryOnly
         const { error: issue } = await client.auth.signInWithPassword({ email: email.trim(), password })
         if (issue) report(issue)
         else {
-          const from = embedded ? new URLSearchParams(window.location.search).get('from') : null
+          const query = new URLSearchParams(window.location.search)
+          const from = embedded ? query.get('from') : null
           const destinations: Record<string, string> = {
             plans: '/account/#account-plans', papers: '/account/#account-deliveries', billing: '/account/billing/',
             'paper-history': '/account/?papers=history#account-deliveries',
@@ -98,7 +100,10 @@ export default function AccountButton({ language, embedded = false, recoveryOnly
             'checkout-return-pro': '/membership/checkout/?returned=1&plan=pro',
             'checkout-return': '/membership/checkout/?returned=1',
           }
-          const destination = from && Object.hasOwn(destinations, from) ? destinations[from] : null
+          const order = query.get('order')
+          const destination = from === 'paper-checkout' && order && UUID_PATTERN.test(order)
+            ? `${PAPER_CHECKOUT_PATH}?order=${order}${query.get('returned') === '1' ? '&returned=1' : ''}`
+            : from && Object.hasOwn(destinations, from) ? destinations[from] : null
           if (destination) window.location.assign(`${process.env.NEXT_PUBLIC_BASE_PATH || ''}${destination}`)
           else if (syncError) window.location.reload()
         }

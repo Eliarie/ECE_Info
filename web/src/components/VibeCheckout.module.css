@@ -29,3 +29,7 @@
   .prices { margin-block: .7rem; }
   .prices div { padding-block: .3rem; }
 }
+.paperLines li { display: grid; gap: .35rem; padding: .75rem 0; border-bottom: 1px solid var(--site-line); overflow-wrap: anywhere; }
+.paperLines li span { color: var(--site-muted); font-size: .875rem; }
+.checkoutActions { display: grid; justify-items: center; }
+.checkoutActions > button:disabled { opacity: .6; cursor: wait; }

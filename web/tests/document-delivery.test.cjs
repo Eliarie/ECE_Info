@@ -31,6 +31,7 @@ test('isolated PostgreSQL validates authenticated requests, limits, RLS, admin a
   const db = new PGlite()
   const other = '00000000-0000-0000-0000-000000000002'
   const admin = '00000000-0000-0000-0000-000000000003'
+  const buyer = '00000000-0000-0000-0000-000000000004'
   try {
     await db.exec(`
       create role anon; create role authenticated;
@@ -49,11 +50,12 @@ test('isolated PostgreSQL validates authenticated requests, limits, RLS, admin a
       grant select,insert,update,delete on storage.objects to anon,authenticated;
       -- Existing permissive policy intentionally broad: restrictive guards must still protect this bucket.
       create policy existing_broad_policy on storage.objects for all to public using(true) with check(true);
-      insert into auth.users values('${owner}',now()),('${other}',now()),('${admin}',now());
+      insert into auth.users values('${owner}',now()),('${other}',now()),('${admin}',now()),('${buyer}',now());
     `)
     const sql = fs.readFileSync(path.join(__dirname, '../../supabase/migrations/20261123092000_add_document_delivery.sql'), 'utf8')
     await db.exec(sql)
     await db.exec(fs.readFileSync(path.join(__dirname, '../../supabase/migrations/20261224130000_complete_document_delivery.sql'), 'utf8'))
+    await db.exec(fs.readFileSync(path.join(__dirname, '../../supabase/migrations/20261225100000_add_paper_checkout.sql'), 'utf8'))
     async function as(user, sql, params = []) {
       await db.exec(`reset role; select set_config('request.jwt.claim.sub','${user}',false); set role authenticated;`)
       return db.query(sql, params)
@@ -140,6 +142,51 @@ test('isolated PostgreSQL validates authenticated requests, limits, RLS, admin a
     await db.exec('reset role;')
     assert.equal((await db.query('select international_credits from public.account_memberships')).rows[0].international_credits, 0)
     assert.equal((await db.query('select count(*)::int n from public.membership_events')).rows[0].n, 1)
+
+    // Checkout reuses the confirmed paper prices and only discounts paid originals.
+    const token = 'f'.repeat(43)
+    await db.query("insert into public.paper_checkout_config(server_token_hash) values(encode(sha256(convert_to($1,'UTF8')),'hex'))", [token])
+    const paidIds = []
+    for (const [title, region, pdfNeeded, translateNeeded] of [
+      ['Domestic paid PDF', 'domestic', true, false],
+      ['International paid PDF', 'international', true, false],
+      ['Translate only', 'international', false, true],
+    ]) {
+      const next = (await as(buyer, "select public.submit_document_request($1,null,'https://example.org/source',$2,$3,$4,false) id",
+        [title, region, translateNeeded, pdfNeeded])).rows[0].id
+      await as(admin, 'select public.admin_prepare_document_request($1)', [next])
+      await as(admin, "insert into storage.objects(bucket_id,name,metadata) values('ece-documents',$1,$2)",
+        [`${buyer}/${next}/${pdfNeeded ? 'original.pdf' : 'translation.docx'}`, pdfNeeded ? pdf : word])
+      await as(admin, 'select public.admin_finish_document_request($1)', [next])
+      paidIds.push(next)
+    }
+    const issueOrder = 'select public.create_paper_order($1,$2,$3::uuid[]) id'
+    const fulfillOrder = 'select public.fulfill_paper_order($1,$2,$3,$4) ok'
+    await assert.rejects(() => as(buyer, issueOrder, [token,buyer,paidIds]), /permission denied/)
+    await db.exec('reset role; set role anon;')
+    await assert.rejects(() => db.query(issueOrder, ['x'.repeat(43),buyer,paidIds]), /insufficient_privilege|permission denied/)
+    await assert.rejects(() => db.query(issueOrder, [token,other,paidIds]), /Selected papers cannot be checked out/)
+    const firstOrder = (await db.query(issueOrder, [token,buyer,paidIds])).rows[0].id
+    assert.equal((await db.query(issueOrder, [token,buyer,[...paidIds].reverse()])).rows[0].id, firstOrder)
+    await assert.rejects(() => db.query(issueOrder, [token,buyer,paidIds.slice(0,2)]), /already belongs/)
+    assert.equal((await as(other,'select public.get_paper_order($1) data',[firstOrder])).rows[0].data, null)
+    const receipt = (await as(buyer,'select public.get_paper_order($1) data',[firstOrder])).rows[0].data
+    assert.equal(receipt.subtotal_cents,398)
+    assert.equal(receipt.discount_cents,30)
+    assert.equal(receipt.total_cents,368)
+    const payablePdf = `${buyer}/${paidIds[0]}/original.pdf`
+    assert.equal((await as(buyer,'select public.document_object_access($1,false) ok',[payablePdf])).rows[0].ok,false)
+    await db.exec('reset role; set role anon;')
+    const trade = '2026122500000001'
+    await assert.rejects(() => db.query(fulfillOrder, [token,firstOrder,trade,367]), /does not match/)
+    await db.query('select public.close_paper_order($1,$2,$3)', [token,firstOrder,368])
+    await assert.rejects(() => db.query(fulfillOrder, [token,firstOrder,trade,368]), /Checkout is closed/)
+    const settledOrder = (await db.query(issueOrder, [token,buyer,paidIds])).rows[0].id
+    assert.notEqual(settledOrder,firstOrder)
+    assert.equal((await db.query(fulfillOrder, [token,settledOrder,trade,368])).rows[0].ok,true)
+    assert.equal((await db.query(fulfillOrder, [token,settledOrder,trade,368])).rows[0].ok,true)
+    assert.equal((await as(buyer,'select public.document_object_access($1,false) ok',[payablePdf])).rows[0].ok,true)
+    assert.equal((await as(other,'select public.document_object_access($1,false) ok',[payablePdf])).rows[0].ok,false)
     // The service switch revokes storage and writes without erasing account history.
     await db.exec('reset role; update public.commerce_settings set paper_service_enabled=false;')
     assert.equal((await as(owner, 'select count(*)::integer n from storage.objects')).rows[0].n, 0)

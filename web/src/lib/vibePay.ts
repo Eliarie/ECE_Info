@@ -41,7 +41,7 @@ export function vibeSyncToken(privateKey: string): string {
 export function vibeConfigurationReady(env: Env = process.env): boolean {
   return env.VIBE_PAY_ENABLED === 'true' && Boolean(env.ALIPAY_APP_ID && env.ALIPAY_PRIVATE_KEY && env.ALIPAY_PUBLIC_KEY)
 }
-export function createVibeClient(env: Env = process.env): VibeClient {
+export function createAlipaySdk(env: Env = process.env): AlipaySdk {
   const appId = env.ALIPAY_APP_ID ?? ''
   if (!/^[0-9]{12,32}$/.test(appId) || !env.ALIPAY_PRIVATE_KEY || !env.ALIPAY_PUBLIC_KEY) throw new VibePayError('configuration_required')
   try {
@@ -50,8 +50,11 @@ export function createVibeClient(env: Env = process.env): VibeClient {
     if (key.asymmetricKeyType !== 'rsa' || (key.asymmetricKeyDetails?.modulusLength ?? 0) < 2048) throw new Error('Invalid verification key')
     return new AlipaySdk({ appId, privateKey: normalizeVibePrivateKey(env.ALIPAY_PRIVATE_KEY), keyType: 'PKCS8',
       alipayPublicKey: key.export({ format: 'pem', type: 'spki' }).toString(), signType: 'RSA2', camelcase: true, timeout: 10_000,
-      gateway: 'https://openapi.alipay.com/gateway.do' }) as unknown as VibeClient
+      gateway: 'https://openapi.alipay.com/gateway.do' })
   } catch { throw new VibePayError('configuration_required') }
+}
+export function createVibeClient(env: Env = process.env): VibeClient {
+  return createAlipaySdk(env)
 }
 export function parseAlipayTime(value: unknown): string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)) throw new VibePayError('invalid_provider_result')
